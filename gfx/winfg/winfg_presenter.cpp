@@ -535,9 +535,13 @@ bool ensure_fg(VkQueue queue) {
         VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
         VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
     if (g.format != VK_FORMAT_R8G8B8A8_UNORM &&
-        g.format != VK_FORMAT_B8G8R8A8_UNORM) {
-      WLOG("swapchain format %d is not 8-bit UNORM; Win-FG off", int(g.format));
-      disable_fg("swapchain format not 8-bit UNORM");
+        g.format != VK_FORMAT_B8G8R8A8_UNORM &&
+        g.format != VK_FORMAT_R8G8B8A8_SRGB &&
+        g.format != VK_FORMAT_B8G8R8A8_SRGB &&
+        g.format != VK_FORMAT_A2B10G10R10_UNORM_PACK32 &&
+        g.format != VK_FORMAT_A2R10G10B10_UNORM_PACK32) {
+      WLOG("swapchain format %d unsupported; Win-FG off", int(g.format));
+      disable_fg("swapchain format unsupported");
       return false;
     }
     if (!format_ok(VK_FORMAT_R32_SFLOAT, kFlow, "R32F") ||
@@ -808,8 +812,14 @@ bool ensure_upscale() {
   if (dst.width <= src.width || dst.height <= src.height)
     return up_fail("dst not larger than src (native or mismatched size)");
   if (g.format != VK_FORMAT_R8G8B8A8_UNORM &&
-      g.format != VK_FORMAT_B8G8R8A8_UNORM)
-    return up_fail("swapchain format not 8-bit UNORM");
+      g.format != VK_FORMAT_B8G8R8A8_UNORM &&
+      g.format != VK_FORMAT_R8G8B8A8_SRGB &&
+      g.format != VK_FORMAT_B8G8R8A8_SRGB &&
+      g.format != VK_FORMAT_A2B10G10R10_UNORM_PACK32 &&
+      g.format != VK_FORMAT_A2R10G10B10_UNORM_PACK32) {
+    WLOG("upscale-v1 unsupported swapchain format %d", int(g.format));
+    return up_fail("swapchain format unsupported");
+  }
   const VkImageUsageFlags kNeed = VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
       VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
   if ((g.swap_usage & kNeed) != kNeed)

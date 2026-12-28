@@ -31,17 +31,31 @@ final class UeEngineIniWriter {
         String preset = prefs.getString(Launcher.PREF_PRESET, "low");
         if (preset == null) preset = "low";
 
-        // Core toggles
+        // Core toggles (supports both preset modes and 12 real UE4 Custom toggles)
         boolean clothOff = false; // TKA hair mesh requires p.ClothPhysics=1
-        boolean aoOff = prefs.getBoolean(Launcher.PREF_GFX_AO_OFF, "low".equals(preset));
-        boolean volOff = prefs.getBoolean(Launcher.PREF_GFX_VOL_OFF, "low".equals(preset));
-        boolean ssrOff = prefs.getBoolean(Launcher.PREF_GFX_SSR_OFF, "low".equals(preset));
-        boolean shadowLow = prefs.getBoolean(Launcher.PREF_GFX_SHADOW_LOW, "low".equals(preset));
-        boolean lodLow = prefs.getBoolean(Launcher.PREF_GFX_LOD_LOW, "low".equals(preset));
-        boolean motionBlur = prefs.getBoolean(Launcher.PREF_MOTION_BLUR, false);
-        boolean dof = prefs.getBoolean(Launcher.PREF_DOF, false);
-        String aa = Launcher.aaMode(prefs);
-        String grassMode = prefs.getString(Launcher.PREF_GRASS_MODE, "off");
+        boolean isCustom = "custom".equals(preset);
+        int[] cv = {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+        if (isCustom) {
+            String rawCustom = prefs.getString(Launcher.PREF_CUSTOM_GFX, "");
+            if (rawCustom != null && !rawCustom.isEmpty()) {
+                String[] parts = rawCustom.split(",");
+                for (int i = 0; i < Math.min(12, parts.length); i++) {
+                    try { cv[i] = Integer.parseInt(parts[i].trim()) > 0 ? 1 : 0; } catch (Exception ignored) {}
+                }
+            }
+        }
+        // Custom indices: 0=AA, 1=AO, 2=HighShadows, 3=SSR, 4=VolFog, 5=Bloom,
+        //                 6=MotionBlur, 7=DoF, 8=ViewDist, 9=Foliage, 10=PostProcess, 11=VFX
+        boolean aoOff = isCustom ? (cv[1] == 0) : prefs.getBoolean(Launcher.PREF_GFX_AO_OFF, "low".equals(preset));
+        boolean volOff = isCustom ? (cv[4] == 0) : prefs.getBoolean(Launcher.PREF_GFX_VOL_OFF, "low".equals(preset));
+        boolean ssrOff = isCustom ? (cv[3] == 0) : prefs.getBoolean(Launcher.PREF_GFX_SSR_OFF, "low".equals(preset));
+        boolean shadowLow = isCustom ? (cv[2] == 0) : prefs.getBoolean(Launcher.PREF_GFX_SHADOW_LOW, "low".equals(preset));
+        boolean lodLow = isCustom ? (cv[8] == 0) : prefs.getBoolean(Launcher.PREF_GFX_LOD_LOW, "low".equals(preset));
+        boolean motionBlur = isCustom ? (cv[6] != 0) : prefs.getBoolean(Launcher.PREF_MOTION_BLUR, false);
+        boolean dof = isCustom ? (cv[7] != 0) : prefs.getBoolean(Launcher.PREF_DOF, false);
+        boolean bloomHigh = isCustom ? (cv[5] != 0) : !"low".equals(preset);
+        String aa = isCustom ? (cv[0] != 0 ? "taa" : "off") : Launcher.aaMode(prefs);
+        String grassMode = isCustom ? (cv[9] != 0 ? "100" : "off") : prefs.getString(Launcher.PREF_GRASS_MODE, "off");
         int gfxScale = prefs.getInt(Launcher.PREF_GFX_SCALE, 100);
         if (gfxScale < 35) gfxScale = 35;
         if (gfxScale > 100) gfxScale = 100;
@@ -50,25 +64,24 @@ final class UeEngineIniWriter {
         float viewDist;
         float foliageDist;
         float meshLodScale;
-        if (lodLow || "off".equals(grassMode)) {
+        if (lodLow) {
             viewDist = 0.45f;
-            foliageDist = "off".equals(grassMode) ? 0.30f : 0.50f;
             meshLodScale = 1.8f;
-        } else if ("50".equals(grassMode) || "balanced".equals(preset)) {
+        } else if ("balanced".equals(preset)) {
             viewDist = 0.70f;
-            foliageDist = 0.65f;
             meshLodScale = 1.25f;
         } else {
             viewDist = 1.0f;
-            foliageDist = 1.0f;
             meshLodScale = 1.0f;
         }
+        foliageDist = "off".equals(grassMode) ? 0.30f : ("50".equals(grassMode) ? 0.65f : 1.0f);
 
         // Shadow quality: enforce soft PCF filtering floor (1024px, 2 cascades, r.ShadowQuality >= 2)
         // so shadows never degrade into hard 1-tap blocky squares even on Performance (Low).
-        int shadowRes = shadowLow ? 1024 : ("high".equals(preset) || "max".equals(preset) ? 2048 : 1024);
-        int shadowCascades = shadowLow ? 2 : ("high".equals(preset) || "max".equals(preset) ? 3 : 2);
-        int shadowQual = shadowLow ? 2 : ("high".equals(preset) || "max".equals(preset) ? 3 : 2);
+        boolean highShadows = isCustom ? (cv[2] != 0) : ("high".equals(preset) || "max".equals(preset));
+        int shadowRes = shadowLow ? 1024 : (highShadows ? 2048 : 1024);
+        int shadowCascades = shadowLow ? 2 : (highShadows ? 3 : 2);
+        int shadowQual = shadowLow ? 2 : (highShadows ? 3 : 2);
 
         // AA quality
         int aaQual = "off".equals(aa) ? 0 : ("smaa".equals(aa) ? 2 : 3);
@@ -108,7 +121,7 @@ final class UeEngineIniWriter {
         eng.append("r.Shadow.CSM.TransitionScale=1.0\n");
         eng.append("r.Shadow.RadiusThreshold=0.04\n");
         eng.append("r.ShadowQuality=").append(shadowQual).append('\n');
-        eng.append("r.BloomQuality=").append("low".equals(preset) ? 1 : 3).append('\n');
+        eng.append("r.BloomQuality=").append(bloomHigh ? 3 : (isCustom ? 0 : 1)).append('\n');
         eng.append("r.MotionBlurQuality=").append(motionBlur ? 3 : 0).append('\n');
         eng.append("r.DepthOfFieldQuality=").append(dof ? 2 : 0).append('\n');
         eng.append("r.PostProcessAAQuality=").append(aaQual).append('\n');
@@ -133,7 +146,11 @@ final class UeEngineIniWriter {
         // Always update GameUserSettings.ini on launch so Launcher graphics/shadow changes take effect
         File gusFile = new File(cfgDir, "GameUserSettings.ini");
         int sg = "low".equals(preset) ? 0 : ("balanced".equals(preset) ? 1 : 2);
-        int sgShadow = Math.max(1, shadowLow ? 1 : sg);
+        int sgShadow = Math.max(1, shadowLow ? 1 : (highShadows ? 2 : 1));
+        int sgPost = isCustom ? (cv[10] != 0 ? 2 : 0) : sg;
+        int sgEffects = isCustom ? (cv[11] != 0 ? 2 : 0) : sg;
+        int sgView = isCustom ? (cv[8] != 0 ? 2 : 0) : (lodLow ? 0 : sg);
+        int sgFoliage = isCustom ? (cv[9] != 0 ? 2 : 0) : ("off".equals(grassMode) ? 0 : sg);
         StringBuilder gus = new StringBuilder(512);
         gus.append("[/Script/Engine.GameUserSettings]\n");
         gus.append("bUseVSync=False\n");
@@ -146,13 +163,13 @@ final class UeEngineIniWriter {
         gus.append('\n');
         gus.append("[ScalabilityGroups]\n");
         gus.append("sg.ResolutionQuality=").append(gfxScale).append(".000000\n");
-        gus.append("sg.ViewDistanceQuality=").append(lodLow ? 0 : sg).append('\n');
+        gus.append("sg.ViewDistanceQuality=").append(sgView).append('\n');
         gus.append("sg.AntiAliasingQuality=").append(aaQual).append('\n');
         gus.append("sg.ShadowQuality=").append(sgShadow).append('\n');
-        gus.append("sg.PostProcessQuality=").append(sg).append('\n');
+        gus.append("sg.PostProcessQuality=").append(sgPost).append('\n');
         gus.append("sg.TextureQuality=").append(sg).append('\n');
-        gus.append("sg.EffectsQuality=").append(sg).append('\n');
-        gus.append("sg.FoliageQuality=").append("off".equals(grassMode) ? 0 : sg).append('\n');
+        gus.append("sg.EffectsQuality=").append(sgEffects).append('\n');
+        gus.append("sg.FoliageQuality=").append(sgFoliage).append('\n');
         gus.append("sg.ShadingQuality=").append(sg).append('\n');
         writeUtf8(gusFile, gus.toString());
     }
