@@ -2028,13 +2028,13 @@ public class Launcher extends Activity {
         addSettingRow(spdCard, "Anti-aliasing",
             () -> {
                 String a = aaMode(getSharedPreferences(PREFS, MODE_PRIVATE));
-                if ("off".equals(a)) return "Off (Fastest)";
-                if ("smaa".equals(a)) return "FXAA (Fast)";
-                return "TAA (Smooth)";
+                if ("off".equals(a)) return "Off";
+                if ("smaa".equals(a)) return "FXAA";
+                return "TAA";
             },
             "UE4 anti-aliasing method (Off, FXAA, or TAA). Applies on next launch.",
             () -> showRadioDialog("Anti-aliasing",
-                new String[]{"Off (Fastest)", "FXAA (Fast)", "TAA (Smooth)"},
+                new String[]{"Off", "FXAA", "TAA"},
                 new String[]{"off", "smaa", "taa"},
                 aaMode(getSharedPreferences(PREFS, MODE_PRIVATE)),
                 val -> {

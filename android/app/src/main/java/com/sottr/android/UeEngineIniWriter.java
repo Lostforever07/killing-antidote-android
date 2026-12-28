@@ -80,7 +80,7 @@ final class UeEngineIniWriter {
         // so shadows never degrade into hard 1-tap blocky squares even on Performance (Low).
         boolean highShadows = isCustom ? (cv[2] != 0) : ("high".equals(preset) || "max".equals(preset));
         int shadowRes = shadowLow ? 1024 : (highShadows ? 2048 : 1024);
-        int shadowCascades = shadowLow ? 2 : (highShadows ? 3 : 2);
+        int shadowCascades = shadowLow ? 1 : (highShadows ? 3 : 2);
         int shadowQual = shadowLow ? 2 : (highShadows ? 3 : 2);
 
         // AA quality
@@ -124,7 +124,15 @@ final class UeEngineIniWriter {
         eng.append("r.Shadow.CSM.TransitionScale=1.0\n");
         eng.append("r.Shadow.RadiusThreshold=0.04\n");
         eng.append("r.ShadowQuality=").append(shadowQual).append('\n');
-        eng.append("r.BloomQuality=").append(bloomHigh ? 3 : 0).append('\n');
+        int bloomQ = bloomHigh ? 3 : (isCustom ? 0 : 1);
+        int lensFlareQ = bloomHigh ? 2 : (isCustom ? 0 : 1);
+        int lightShaftQ = (isCustom && volOff && !bloomHigh) ? 0 : 1;
+        eng.append("r.BloomQuality=").append(bloomQ).append('\n');
+        eng.append("r.LightShaftQuality=").append(lightShaftQ).append('\n');
+        eng.append("r.LensFlareQuality=").append(lensFlareQ).append('\n');
+        eng.append("r.DistanceFieldShadowing=").append(shadowLow ? 0 : 1).append('\n');
+        eng.append("r.DistanceFieldAO=").append(aoOff ? 0 : 1).append('\n');
+        eng.append("r.ParticleLightQuality=").append("low".equals(preset) ? 0 : 1).append('\n');
         eng.append("r.MotionBlurQuality=").append(motionBlur ? 3 : 0).append('\n');
         eng.append("r.DepthOfFieldQuality=").append(dof ? 2 : 0).append('\n');
         eng.append("r.PostProcessAAQuality=").append(aaQual).append('\n');
@@ -151,6 +159,8 @@ final class UeEngineIniWriter {
         }
         eng.append("r.DefaultFeature.MotionBlur=").append(motionBlur ? "True" : "False").append('\n');
         eng.append("r.DefaultFeature.AmbientOcclusion=").append(aoOff ? "False" : "True").append('\n');
+        eng.append("r.DefaultFeature.Bloom=").append(bloomQ > 0 ? "True" : "False").append('\n');
+        eng.append("r.DefaultFeature.LensFlare=").append(lensFlareQ > 0 ? "True" : "False").append('\n');
 
         writeUtf8(new File(cfgDir, "Engine.ini"), eng.toString());
 
@@ -178,7 +188,8 @@ final class UeEngineIniWriter {
         gus.append("sg.AntiAliasingQuality=").append(aaQual).append('\n');
         gus.append("sg.ShadowQuality=").append(sgShadow).append('\n');
         gus.append("sg.PostProcessQuality=").append(sgPost).append('\n');
-        gus.append("sg.TextureQuality=").append(sg).append('\n');
+        int sgTex = ("low".equals(texQual) || "ultralow".equals(texQual) || "potato".equals(texQual)) ? 0 : ("medium".equals(texQual) ? 1 : 2);
+        gus.append("sg.TextureQuality=").append(sgTex).append('\n');
         gus.append("sg.EffectsQuality=").append(sgEffects).append('\n');
         gus.append("sg.FoliageQuality=").append(sgFoliage).append('\n');
         gus.append("sg.ShadingQuality=").append(sg).append('\n');
