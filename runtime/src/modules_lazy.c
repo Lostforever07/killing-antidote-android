@@ -17,7 +17,7 @@ const w64_modspec_t w64_modspecs[] = {
     { "PhysX3Common_x64",   "Engine/Binaries/ThirdParty/PhysX3/Win64/VS2015/PhysX3Common_x64.dll",     0x182000000ull, NULL, &k_zero_disp, NULL, 0 },
     { "PhysX3_x64",         "Engine/Binaries/ThirdParty/PhysX3/Win64/VS2015/PhysX3_x64.dll",           0x184000000ull, NULL, &k_zero_disp, NULL, 0 },
     { "PhysX3Cooking_x64",  "Engine/Binaries/ThirdParty/PhysX3/Win64/VS2015/PhysX3Cooking_x64.dll",    0x186000000ull, NULL, &k_zero_disp, NULL, 0 },
-    { "APEXFramework_x64",  "Engine/Binaries/ThirdParty/PhysX3/Win64/VS2015/APEXFramework_x64.dll",    0x188000000ull, NULL, &k_zero_disp, NULL, 0 },
+    { "ApexFramework_x64",  "Engine/Binaries/ThirdParty/PhysX3/Win64/VS2015/ApexFramework_x64.dll",    0x188000000ull, NULL, &k_zero_disp, NULL, 0 },
     { "APEX_Clothing_x64",  "Engine/Binaries/ThirdParty/PhysX3/Win64/VS2015/APEX_Clothing_x64.dll",    0x18A000000ull, NULL, &k_zero_disp, NULL, 0 },
     { "APEX_Legacy_x64",    "Engine/Binaries/ThirdParty/PhysX3/Win64/VS2015/APEX_Legacy_x64.dll",      0x18C000000ull, NULL, &k_zero_disp, NULL, 0 },
     { "NvCloth_x64",        "Engine/Binaries/ThirdParty/PhysX3/Win64/VS2015/NvCloth_x64.dll",          0x18E000000ull, NULL, &k_zero_disp, NULL, 0 },

@@ -49,7 +49,7 @@ static const char *g_hostmods[] = {
     "wer.dll", "pdh.dll", "wlanapi.dll", "d3d11on12.dll", "dxcompiler.dll", "dxil.dll",
     "wininet.dll", "mswsock.dll", "cryptbase.dll", "propsys.dll", "rpcrt4.dll",
     "wldap32.dll", "faultrep.dll", "msacm32.dll", "comctl32.dll", "comdlg32.dll",
-    "gdiplus.dll", "concrt140.dll", NULL
+    "gdiplus.dll", "concrt140.dll", "normaliz.dll", "mf.dll", "mfplat.dll", "mfreadwrite.dll", NULL
 };
 /* GFSDK_* is a family (GFSDK_Aftermath_Lib.x64, GFSDK_SSAO.win64, ...), not one
  * name: allocate a stable host handle per distinct name on first sight. */
