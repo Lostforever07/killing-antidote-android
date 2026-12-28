@@ -146,11 +146,14 @@ static int32_t se_cpuid_cb(void *ctx, uint32_t leaf, uint32_t subleaf, uint32_t 
                | (1u << 15) | (1u << 23) | (1u << 24) | (1u << 25) | (1u << 26);
         break;
     case 0x80000000u:
-        out[0] = 0x80000001u;
+        out[0] = 0x80000006u;
         break;
     case 0x80000001u:
         out[2] = 1u;
         out[3] = (1u << 29) | (1u << 20) | (1u << 11);
+        break;
+    case 0x80000006u:
+        out[2] = 0x01006040u; /* 256 KB L2, 8-way, 64-byte cache line */
         break;
     default:
         break;

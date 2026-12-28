@@ -1542,12 +1542,29 @@ static int ncpu(void) { return w64_reported_cpus(); }
 static void GetLogicalProcessorInformation_(CPU *c)
 {
     int n = ncpu();
-    uint32_t need = (uint32_t)n * 32, have = rd32(A(1));
+    /* Emit n RelationProcessorCore entries + 1 RelationCache (L1D, LineSize=64) so
+     * UE4 FWindowsPlatformMisc::GetCacheLineSize() returns 64 instead of 0. */
+    uint32_t need = (uint32_t)(n + 1) * 32u, have = rd32(A(1));
     wr32(A(1), need);
     if (!A(0) || have < need) { w64_set_last_error(122); RET(0); }
     uint8_t *b = AP(0);
     memset(b, 0, need);
     for (int i = 0; i < n; i++) { uint64_t m = 1ull << i; memcpy(b + 32 * i, &m, 8); }   /* Relationship 0 = core */
+    {
+        uint8_t *ce = b + 32 * n;
+        uint64_t all_mask = (n >= 64) ? ~0ull : ((1ull << n) - 1ull);
+        uint32_t rel_cache = 2; /* RelationCache */
+        uint16_t line_sz = 64;
+        uint32_t cache_sz = 32768;
+        uint32_t cache_type = 2; /* CacheData */
+        memcpy(ce + 0, &all_mask, 8);
+        memcpy(ce + 8, &rel_cache, 4);
+        ce[16] = 1; /* Level = L1 */
+        ce[17] = 8; /* Associativity */
+        memcpy(ce + 18, &line_sz, 2);
+        memcpy(ce + 20, &cache_sz, 4);
+        memcpy(ce + 24, &cache_type, 4);
+    }
     RET(1);
 }
 /* SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX: cores (48 B), package (48 B), group (80 B) */
