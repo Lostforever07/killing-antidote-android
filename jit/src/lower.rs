@@ -1345,6 +1345,44 @@ pub fn rewrite_dmb_ish_to_ishst(bytes: &mut [u8], relocs: &[(u32, u16)], direct_
     n
 }
 
+/// Rewrite verified unaligned TKA UE4 LDAR/LDAPR SIGBUS trap sites in-memory to plain ARM64 LDR
+/// (unsigned-offset imm12=0), eliminating ~100k+ kernel SIGBUS traps with zero CACHE_VERSION bump.
+#[cfg(target_arch = "aarch64")]
+pub fn patch_unaligned_sigbus_sites(guest_va: u64, bytes: &mut [u8]) -> u64 {
+    const SITES: &[(u64, usize)] = &[
+        (0x1408bd8f0, 0x138), // 100k+ hits: LDAPR X2, [X7] (8B unaligned)
+        (0x1429c45c0, 0xdc),  // 100k+ hits: LDAPR X7, [X1] (8B unaligned)
+        (0x142fae540, 0x508), // 10k+ hits:  LDAPR W2, [X12] (4B unaligned)
+        (0x14203c370, 0x58),  // 100+ hits:  LDAPR X7, [X6] (8B unaligned)
+        (0x140836890, 0xf8),  // boot hit:   LDAPR X10, [X6] (8B unaligned)
+        (0x140f67420, 0xcc8), // boot hit:   LDAPR X14, [X13] (8B unaligned)
+    ];
+    const MASK: u32 = 0x3FFF_FC00;
+    const LDAR: u32 = 0x08DF_FC00;
+    const LDAPR: u32 = 0x38BF_C000;
+    const LDR_UOFF0: u32 = 0x3940_0000;
+    let mut patched = 0u64;
+    for &(va, off) in SITES {
+        if va != guest_va || off + 4 > bytes.len() {
+            continue;
+        }
+        let w = u32::from_le_bytes(bytes[off..off + 4].try_into().unwrap());
+        let sz_bits = w >> 30;
+        let op = w & MASK;
+        if sz_bits >= 1 && (op == LDAR || op == LDAPR) {
+            let ldr = (w & 0xC000_03FF) | LDR_UOFF0;
+            bytes[off..off + 4].copy_from_slice(&ldr.to_le_bytes());
+            patched += 1;
+        }
+    }
+    patched
+}
+
+#[cfg(not(target_arch = "aarch64"))]
+pub fn patch_unaligned_sigbus_sites(_guest_va: u64, _bytes: &mut [u8]) -> u64 {
+    0
+}
+
 /// Patch all 8-byte helper slots in `bytes` with current-process helper addresses.
 pub fn patch_relocs(bytes: &mut [u8], relocs: &[(u32, u16)]) -> Result<(), String> {
     patch_relocs_ex(bytes, relocs, &[])

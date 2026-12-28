@@ -22,6 +22,7 @@
 #include <time.h>
 #include <sched.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <malloc.h>
 #include <sys/prctl.h>
 
@@ -171,23 +172,49 @@ static int perf_on(const char *name)
 }
 /* Pin game (and inherited guest) threads to big cores: read cpu_capacity, keep cores
  * >=60% of max (prime+gold on 8s Gen 4), fall back to top half. W64_PERF_AFFINITY only. */
+static unsigned long read_user_cpu_mask(void)
+{
+    const char *e = getenv("W64_CPU_MASK");
+    if (!e || !e[0] || (e[0] == '0' && e[1] == '\0')) return 0UL;
+    return strtoul(e, NULL, 16);
+}
+
 static void pin_big_cores(void)
 {
-    if (!perf_on("W64_PERF_AFFINITY")) return;
     long n = sysconf(_SC_NPROCESSORS_ONLN);
-    if (n < 4 || n > 64) return;
+    if (n < 1 || n > 64) return;
+    unsigned long umask = read_user_cpu_mask();
+    if (!perf_on("W64_PERF_AFFINITY")) {
+        if (umask) {
+            cpu_set_t set; CPU_ZERO(&set); int kept = 0;
+            for (long i = 0; i < n; i++)
+                if (umask & (1UL << i)) { CPU_SET((int)i, &set); kept++; }
+            if (kept >= 1 && sched_setaffinity(0, sizeof set, &set) == 0)
+                w64_log("[perf] CPU affinity (user-mask): %d/%ld cores (mask=0x%lx)", kept, n, umask);
+        }
+        return;
+    }
+    if (n < 4) return;
     long cap[64] = {0}, mx = 0;
     for (long i = 0; i < n; i++) {
+        if (umask && !(umask & (1UL << i))) continue;
         char path[128]; snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%ld/cpu_capacity", i);
         FILE *f = fopen(path, "r");
         if (f) { if (fscanf(f, "%ld", &cap[i]) != 1) cap[i] = 0; fclose(f); }
         if (cap[i] > mx) mx = cap[i];
     }
     cpu_set_t set; CPU_ZERO(&set); int kept = 0;
-    for (long i = 0; i < n; i++)
+    for (long i = 0; i < n; i++) {
+        if (umask && !(umask & (1UL << i))) continue;
         if (mx ? cap[i] * 100 >= mx * 60 : i >= n / 2) { CPU_SET((int)i, &set); kept++; }
-    if (kept >= 2 && sched_setaffinity(0, sizeof set, &set) == 0)
-        w64_log("[perf] CPU affinity: %d/%ld big cores", kept, n);
+    }
+    if (kept < 1 && umask) {
+        CPU_ZERO(&set); kept = 0;
+        for (long i = 0; i < n; i++)
+            if (umask & (1UL << i)) { CPU_SET((int)i, &set); kept++; }
+    }
+    if (kept >= 1 && sched_setaffinity(0, sizeof set, &set) == 0)
+        w64_log("[perf] CPU affinity: %d/%ld cores (user-mask=0x%lx)", kept, n, umask);
 }
 static void *game_thread(void *arg)
 {

@@ -170,6 +170,7 @@ public class Launcher extends Activity {
     static final String PREF_PERF_AFFINITY = "perf_affinity"; // pin game threads to big cores
     static final String PREF_PERF_LATENCY = "perf_latency_v2"; // dxgi.maxFrameLatency=1 (default OFF -> 2)
     static final String PREF_PERF_CACHE = "perf_cache";       // partial on 2.7.1: Mesa cache size only (no DXVK on-disk cache)
+    static final String PREF_CPU_MASK = "perf_cpu_mask";      // 0 = all cores, else bitmask of enabled CPUs
 
     /** Split perf switch value; unset switches inherit the old master toggle (default on, except latency=off). */
     static boolean perfPref(SharedPreferences p, String key) {
@@ -229,7 +230,7 @@ public class Launcher extends Activity {
     private Button cancelBtn;
     private RowButton play, importBtn, packBtn, modsBtn, homeModsBtn;
     private RowButton presetBtn, resBtn, fpsBtn, hudBtn, touchBtn, drvBtn, importDrvBtn, removeDrvBtn, clearJitBtn, copyLogBtn, exportLogBtn;
-    private RowButton perfAsyncBtn, perfAffinityBtn, perfLatencyBtn, perfCacheBtn;
+    private RowButton perfAsyncBtn, perfAffinityBtn, perfLatencyBtn, perfCacheBtn, perfCpuCoresBtn;
     private RowButton aaBtn, motionBlurBtn, dofBtn, winfgBtn, upscaleBtn, sharpenBtn, langBtn;
     private RowButton gfxScaleBtn, gfxTexBtn, gfxShadowBtn, gfxContactBtn, gfxAoBtn,
             gfxAnisoBtn, gfxCasBtn, gfxVolBtn, gfxTessBtn, gfxSsrBtn, gfxLodBtn;
@@ -594,6 +595,7 @@ public class Launcher extends Activity {
         perfAffinityBtn.setRow(getString(R.string.label_perf_affinity), onOff(perfPref(p, PREF_PERF_AFFINITY)), null);
         perfLatencyBtn.setRow(getString(R.string.label_perf_latency), onOff(perfPref(p, PREF_PERF_LATENCY)), null);
         perfCacheBtn.setRow(getString(R.string.label_perf_cache), onOff(perfPref(p, PREF_PERF_CACHE)), null);
+        perfCpuCoresBtn.setRow("CPU cores", cpuCoresSummary(p), null);
         gfxScaleBtn.setRow(getString(R.string.label_resolution_scale), p.getInt(PREF_GFX_SCALE, 100) + "%", null);
         gfxTexBtn.setRow(getString(R.string.label_gfx_tex), onOff(gfxPref(p, PREF_GFX_TEX_LOW)), null);
         gfxShadowBtn.setRow(getString(R.string.label_gfx_shadow), onOff(gfxPref(p, PREF_GFX_SHADOW_LOW)), null);
@@ -744,6 +746,7 @@ public class Launcher extends Activity {
           .append(",affinity:").append(perfPref(p, PREF_PERF_AFFINITY) ? 1 : 0)
           .append(",latency:").append(perfPref(p, PREF_PERF_LATENCY) ? 1 : 0)
           .append(",cache:").append(perfPref(p, PREF_PERF_CACHE) ? 1 : 0)
+          .append(",cpumask:").append(cpuMask(p) == 0L ? "all" : ("0x" + Long.toHexString(cpuMask(p))))
           .append(" lang=").append(gameLang(p))
           .append(" driver=").append(p.getString(VulkanDriverManager.PREF_DRIVER_MODE, "auto"))
           .append(" hud=").append(p.getBoolean(PREF_HUD, true) ? 1 : 0)
@@ -1622,6 +1625,7 @@ public class Launcher extends Activity {
         perfAffinityBtn = perfSwitchButton(PREF_PERF_AFFINITY);
         perfLatencyBtn = perfSwitchButton(PREF_PERF_LATENCY);
         perfCacheBtn = perfSwitchButton(PREF_PERF_CACHE);
+        perfCpuCoresBtn = settingButton(v -> showCpuCoresDialog(), null);
         java.util.function.IntConsumer adjustScale = dir -> {
             SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
             int[] vals = {50, 75, 100};
@@ -2129,7 +2133,7 @@ public class Launcher extends Activity {
         addTwoColGrid(advBody, SCREEN_GRAPHICS, new RowButton[]{
             hudBtn, perfAsyncBtn,
             perfAffinityBtn, perfLatencyBtn,
-            perfCacheBtn
+            perfCacheBtn, perfCpuCoresBtn
         });
         gfxPage.addView(advBody, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -3112,6 +3116,201 @@ public class Launcher extends Activity {
         }
     }
 
+    static int cpuCoreCount() {
+        int n = Runtime.getRuntime().availableProcessors();
+        if (n < 1) n = 1;
+        if (n > 64) n = 64;
+        return n;
+    }
+
+    static long cpuMask(SharedPreferences p) {
+        int n = cpuCoreCount();
+        long allMask = (n >= 64) ? -1L : ((1L << n) - 1L);
+        long m = p.getLong(PREF_CPU_MASK, 0L) & allMask;
+        return (m == 0L || m == allMask) ? 0L : m;
+    }
+
+    private static long readCpuMaxFreqKhz(int core) {
+        try (java.io.BufferedReader br = new java.io.BufferedReader(
+                new java.io.FileReader("/sys/devices/system/cpu/cpu" + core + "/cpufreq/cpuinfo_max_freq"))) {
+            String line = br.readLine();
+            if (line != null) return Long.parseLong(line.trim());
+        } catch (Throwable ignored) {}
+        return 0L;
+    }
+
+    private static String cpuCoresSummary(SharedPreferences p) {
+        int n = cpuCoreCount();
+        long m = cpuMask(p);
+        if (m == 0L) return "All (" + n + " of " + n + ")";
+        int cnt = Long.bitCount(m);
+        return cnt + " of " + n;
+    }
+
+    private void showCpuCoresDialog() {
+        final SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        final int n = cpuCoreCount();
+        final long allMask = (n >= 64) ? -1L : ((1L << n) - 1L);
+        long saved = cpuMask(p);
+        final long[] curMask = { saved == 0L ? allMask : saved };
+
+        final String[] freqLabels = new String[n];
+        for (int i = 0; i < n; i++) {
+            long khz = readCpuMaxFreqKhz(i);
+            freqLabels[i] = (khz > 0)
+                    ? String.format(java.util.Locale.US, "%.1f GHz", khz / 1_000_000.0)
+                    : "Core";
+        }
+
+        final android.app.AlertDialog[] holder = new android.app.AlertDialog[1];
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(u(32), u(24), u(32), u(20));
+        box.setBackground(rounded(Color.argb(232, 14, 16, 20), Color.argb(85, 255, 255, 255), 18));
+
+        TextView tvH = uiText(32, Color.rgb(242, 237, 226));
+        tvH.setTypeface(uiFont, android.graphics.Typeface.BOLD);
+        tvH.setText("CPU cores");
+        box.addView(tvH);
+
+        TextView tvSub = uiText(21, Color.rgb(168, 174, 184));
+        tvSub.setText("All by default. The game does not use disabled cores (none of its threads). The clock shown is each core's maximum.");
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subLp.topMargin = u(6);
+        subLp.bottomMargin = u(14);
+        box.addView(tvSub, subLp);
+
+        final TextView tvCount = uiText(23, Color.rgb(225, 228, 234));
+        tvCount.setTypeface(uiFont, android.graphics.Typeface.BOLD);
+        LinearLayout.LayoutParams cntLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cntLp.bottomMargin = u(14);
+        box.addView(tvCount, cntLp);
+
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        final Button[] btns = new Button[n];
+        final Runnable refresh = () -> {
+            int enabled = Long.bitCount(curMask[0] & allMask);
+            tvCount.setText("Cores available to the game: " + enabled + " of " + n);
+            for (int k = 0; k < n; k++) {
+                Button b = btns[k];
+                if (b == null) continue;
+                boolean on = ((curMask[0] >>> k) & 1L) != 0L;
+                b.setText("CPU " + k + "\n" + freqLabels[k]);
+                b.setTextColor(on ? Color.rgb(16, 18, 22) : Color.rgb(148, 154, 164));
+                b.setBackground(rounded(
+                        on ? Color.rgb(196, 176, 255) : Color.argb(185, 28, 30, 38),
+                        on ? Color.rgb(230, 220, 255) : Color.argb(70, 255, 255, 255), 14));
+            }
+        };
+
+        int cols = 4;
+        for (int row = 0; row < n; row += cols) {
+            LinearLayout r = new LinearLayout(this);
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c = 0; c < cols; c++) {
+                int idx = row + c;
+                if (idx >= n) {
+                    View sp = new View(this);
+                    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, u(88), 1f);
+                    if (c > 0) slp.leftMargin = u(10);
+                    r.addView(sp, slp);
+                    continue;
+                }
+                final int core = idx;
+                Button cb = new Button(this);
+                cb.setAllCaps(false);
+                cb.setTypeface(uiFont, android.graphics.Typeface.BOLD);
+                cb.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(21));
+                cb.setGravity(Gravity.CENTER);
+                cb.setPadding(u(6), u(8), u(6), u(8));
+                cb.setMinHeight(0);
+                cb.setMinimumHeight(0);
+                cb.setOnClickListener(v -> {
+                    long bit = 1L << core;
+                    if ((curMask[0] & bit) != 0L) {
+                        if (Long.bitCount(curMask[0] & allMask) <= 1) return;
+                        curMask[0] &= ~bit;
+                    } else {
+                        curMask[0] |= bit;
+                    }
+                    refresh.run();
+                });
+                btns[core] = cb;
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, u(88), 1f);
+                if (c > 0) clp.leftMargin = u(10);
+                r.addView(cb, clp);
+            }
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = u(10);
+            grid.addView(r, rlp);
+        }
+        refresh.run();
+        box.addView(grid);
+
+        Button allBtn = new Button(this);
+        allBtn.setText("All cores");
+        allBtn.setAllCaps(false);
+        allBtn.setTypeface(uiFont, android.graphics.Typeface.BOLD);
+        allBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(23));
+        allBtn.setTextColor(Color.rgb(214, 198, 255));
+        allBtn.setBackground(rounded(Color.argb(190, 32, 34, 46), Color.argb(90, 196, 176, 255), 14));
+        allBtn.setMinHeight(0);
+        allBtn.setMinimumHeight(0);
+        allBtn.setOnClickListener(v -> {
+            curMask[0] = allMask;
+            refresh.run();
+        });
+        LinearLayout.LayoutParams allLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, u(64));
+        allLp.topMargin = u(4);
+        allLp.bottomMargin = u(12);
+        box.addView(allBtn, allLp);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.END);
+
+        Button cancel = new Button(this);
+        cancel.setText("Cancel");
+        cancel.setAllCaps(false);
+        cancel.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(24));
+        cancel.setTextColor(Color.rgb(166, 179, 172));
+        cancel.setBackgroundColor(Color.TRANSPARENT);
+        cancel.setOnClickListener(v -> { if (holder[0] != null) holder[0].dismiss(); });
+
+        Button ok = new Button(this);
+        ok.setText("OK");
+        ok.setAllCaps(true);
+        ok.setTypeface(uiFont, android.graphics.Typeface.BOLD);
+        ok.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(26));
+        ok.setTextColor(Color.WHITE);
+        ok.setBackgroundColor(Color.TRANSPARENT);
+        ok.setOnClickListener(v -> {
+            long saveVal = ((curMask[0] & allMask) == allMask) ? 0L : (curMask[0] & allMask);
+            p.edit().putLong(PREF_CPU_MASK, saveVal).apply();
+            updateSettingButtons();
+            if (holder[0] != null) holder[0].dismiss();
+        });
+        actions.addView(cancel);
+        actions.addView(ok);
+        box.addView(actions);
+
+        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this).setView(box).create();
+        holder[0] = dlg;
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        }
+        dlg.show();
+        if (dlg.getWindow() != null) {
+            int maxW = Math.min(getResources().getDisplayMetrics().widthPixels - u(48), u(920));
+            dlg.getWindow().setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
     private void showCustomGraphicsDialog(Runnable onSaved) {
         final String[] names = {
             "Anti-Aliasing (TAA)",
@@ -3495,6 +3694,7 @@ public class Launcher extends Activity {
         i.putExtra("perf_affinity", perfPref(p, PREF_PERF_AFFINITY));
         i.putExtra("perf_latency", perfPref(p, PREF_PERF_LATENCY));
         i.putExtra("perf_cache", perfPref(p, PREF_PERF_CACHE));
+        i.putExtra("cpu_mask", cpuMask(p));
         i.putExtra("gfx_scale", p.getInt(PREF_GFX_SCALE, 100));
         i.putExtra("gfx_tex_low", gfxPref(p, PREF_GFX_TEX_LOW));
         i.putExtra("gfx_shadow_low", gfxPref(p, PREF_GFX_SHADOW_LOW));

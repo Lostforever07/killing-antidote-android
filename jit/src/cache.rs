@@ -7,7 +7,7 @@
 
 use crate::arena::{CodeTable, WxArena};
 use crate::cpu::SeNtFn64;
-use crate::lower::{arm_tso_mode, host_arm64_caps, patch_relocs_ex, CompiledCode};
+use crate::lower::{arm_tso_mode, host_arm64_caps, patch_relocs_ex, patch_unaligned_sigbus_sites, CompiledCode};
 use crate::memory::HELPER_COUNT;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
@@ -277,6 +277,7 @@ fn load_cache_file(
                 if !dc_ok || patch_relocs_ex(&mut code_buf, &relocs, &direct_calls).is_err() {
                     break;
                 }
+                let _ = patch_unaligned_sigbus_sites(va, &mut code_buf);
                 let is_gfx_cb = false;
                 valid_len += 28 + (reloc_count as u64) * 8 + (dc_count as u64) * 8 + (code_len as u64);
                 if is_gfx_cb {

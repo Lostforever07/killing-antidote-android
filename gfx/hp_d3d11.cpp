@@ -1202,8 +1202,17 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                                         fclose(f);
                                     }
                                 }
-                                w64_log_error("[perf79] therm status=%d headroom=%.2f cpu%d=%ldMHz",
-                                              th_stat, (double)th_hdr, s_prime_cpu, cur_mhz);
+                                long gold_mhz = -1;
+                                if (s_prime_cpu >= 4) {
+                                    FILE* fg = fopen("/sys/devices/system/cpu/cpu4/cpufreq/scaling_cur_freq", "r");
+                                    if (fg) {
+                                        long gkhz = 0;
+                                        if (fscanf(fg, "%ld", &gkhz) == 1 && gkhz > 0) gold_mhz = gkhz / 1000L;
+                                        fclose(fg);
+                                    }
+                                }
+                                w64_log_error("[perf79] therm status=%d headroom=%.2f cpu%d=%ldMHz cpu4=%ldMHz",
+                                              th_stat, (double)th_hdr, s_prime_cpu, cur_mhz, gold_mhz);
                             }
                         }
 #endif
@@ -1275,12 +1284,20 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                                       adpf_ms, (adpf_sess && set_eff) ? "perf" : "na");
                     }
                 }
+                unsigned long user_cpu_mask = 0;
+                {
+                    const char* e_um = getenv("W64_CPU_MASK");
+                    if (e_um && e_um[0] && !(e_um[0] == '0' && e_um[1] == '\0')) {
+                        user_cpu_mask = strtoul(e_um, nullptr, 16);
+                    }
+                }
                 unsigned long big_mask = 0;
                 long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
                 if (ncpu > 2 && ncpu <= 64) {
                     long freqs[64] = {0};
                     long min_f = 0, max_f = 0;
                     for (long c = 0; c < ncpu; c++) {
+                        if (user_cpu_mask && !(user_cpu_mask & (1UL << c))) continue;
                         char fp[96];
                         snprintf(fp, sizeof(fp), "/sys/devices/system/cpu/cpu%ld/cpufreq/cpuinfo_max_freq", c);
                         FILE* f = fopen(fp, "r");
@@ -1292,7 +1309,17 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                             fclose(f);
                         }
                     }
-                    if (max_f > min_f && min_f > 0) {
+                    if (user_cpu_mask && (max_f == min_f || min_f <= 0)) {
+                        cpu_set_t set;
+                        CPU_ZERO(&set);
+                        for (long c = 0; c < ncpu; c++) {
+                            if (user_cpu_mask & (1UL << c)) {
+                                CPU_SET((int)c, &set);
+                                big_mask |= (1UL << c);
+                            }
+                        }
+                        if (big_mask) sched_setaffinity(0, sizeof(set), &set);
+                    } else if (max_f > min_f && min_f > 0) {
                         const char* e_pin = getenv("W64_PIN_PRIME");
                         /* Perf #58c: restore #57b prime-core-only (0x80) default for render-tid;
                          * 0xfc slowed menu thr-cpu +55% (4.9->7.6ms) and gameplay +30%. Set W64_PIN_PRIME=0 for cluster. */
@@ -1383,8 +1410,13 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                                 /* Derive prime core(s) from cpuinfo_max_freq if OS already overwrote affinity. */
                                 long pf[64];
                                 long pmax = 0, pmin = 0;
+                                unsigned long um_iso = 0;
+                                if (const char* e_um = getenv("W64_CPU_MASK")) {
+                                    if (e_um[0] && !(e_um[0] == '0' && e_um[1] == '\0')) um_iso = strtoul(e_um, nullptr, 16);
+                                }
                                 for (long c = 0; c < ncpu_i; c++) {
                                     pf[c] = 0;
+                                    if (um_iso && !(um_iso & (1UL << c))) continue;
                                     char fp[96];
                                     snprintf(fp, sizeof(fp), "/sys/devices/system/cpu/cpu%ld/cpufreq/cpuinfo_max_freq", c);
                                     if (FILE* ff = fopen(fp, "r")) {
@@ -1430,7 +1462,12 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                             CPU_ZERO(&non_prime);
                             unsigned long np_mask = 0;
                             int np_cnt = 0;
+                            unsigned long um_np = 0;
+                            if (const char* e_um = getenv("W64_CPU_MASK")) {
+                                if (e_um[0] && !(e_um[0] == '0' && e_um[1] == '\0')) um_np = strtoul(e_um, nullptr, 16);
+                            }
                             for (long c = 0; c < ncpu_i; c++) {
+                                if (um_np && !(um_np & (1UL << c))) continue;
                                 if (!(rmask & (1UL << c))) {
                                     CPU_SET((int)c, &non_prime);
                                     np_mask |= (1UL << c);

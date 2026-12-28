@@ -80,7 +80,7 @@ final class UeEngineIniWriter {
         // so shadows never degrade into hard 1-tap blocky squares even on Performance (Low).
         boolean highShadows = isCustom ? (cv[2] != 0) : ("high".equals(preset) || "max".equals(preset));
         int shadowRes = shadowLow ? 1024 : (highShadows ? 2048 : 1024);
-        int shadowCascades = shadowLow ? 1 : (highShadows ? 3 : 2);
+        int shadowCascades = shadowLow ? 2 : (highShadows ? 3 : 2);
         int shadowQual = shadowLow ? 2 : (highShadows ? 3 : 2);
 
         // AA quality
@@ -122,17 +122,35 @@ final class UeEngineIniWriter {
         eng.append("r.Shadow.MaxResolution=").append(shadowRes).append('\n');
         eng.append("r.Shadow.CSM.MaxCascades=").append(shadowCascades).append('\n');
         eng.append("r.Shadow.CSM.TransitionScale=1.0\n");
-        eng.append("r.Shadow.RadiusThreshold=0.04\n");
+        eng.append("r.Shadow.RadiusThreshold=").append(shadowLow ? "0.06" : "0.04").append('\n');
+        eng.append("r.Shadow.DistanceScale=").append(shadowLow ? "0.65" : "1.0").append('\n');
+        eng.append("r.Shadow.PerObject=").append(shadowLow ? 0 : 1).append('\n');
+        eng.append("r.Shadow.CacheWholeSceneShadows=1\n");
+        eng.append("r.Shadow.MaxNumPointShadowCacheUpdatesPerFrame=1\n");
         eng.append("r.ShadowQuality=").append(shadowQual).append('\n');
-        int bloomQ = bloomHigh ? 3 : (isCustom ? 0 : 1);
-        int lensFlareQ = bloomHigh ? 2 : (isCustom ? 0 : 1);
-        int lightShaftQ = (isCustom && volOff && !bloomHigh) ? 0 : 1;
+        boolean isLow = "low".equals(preset);
+        int bloomQ = bloomHigh ? 3 : 0;
+        int lensFlareQ = bloomHigh ? 2 : 0;
+        int lightShaftQ = (isLow || (isCustom && volOff && !bloomHigh)) ? 0 : 1;
         eng.append("r.BloomQuality=").append(bloomQ).append('\n');
         eng.append("r.LightShaftQuality=").append(lightShaftQ).append('\n');
         eng.append("r.LensFlareQuality=").append(lensFlareQ).append('\n');
         eng.append("r.DistanceFieldShadowing=").append(shadowLow ? 0 : 1).append('\n');
         eng.append("r.DistanceFieldAO=").append(aoOff ? 0 : 1).append('\n');
-        eng.append("r.ParticleLightQuality=").append("low".equals(preset) ? 0 : 1).append('\n');
+        eng.append("r.ParticleLightQuality=").append(isLow ? 0 : 1).append('\n');
+        if (isLow) {
+            eng.append("r.DetailMode=0\n");
+            eng.append("r.RefractionQuality=0\n");
+            eng.append("r.TranslucencyLightingVolumeDim=24\n");
+        }
+        // Offload RenderThread draw-list and visibility work onto worker cores
+        eng.append("r.RHICmdBypass=0\n");
+        eng.append("r.ParallelRendering=1\n");
+        eng.append("r.ParallelInitViews=1\n");
+        eng.append("r.ParallelShadows=1\n");
+        eng.append("r.ParallelBasePass=1\n");
+        eng.append("r.ParallelTranslucency=1\n");
+        eng.append("r.OcclusionCullParallelPrimFetch=1\n");
         eng.append("r.MotionBlurQuality=").append(motionBlur ? 3 : 0).append('\n');
         eng.append("r.DepthOfFieldQuality=").append(dof ? 2 : 0).append('\n');
         eng.append("r.PostProcessAAQuality=").append(aaQual).append('\n');

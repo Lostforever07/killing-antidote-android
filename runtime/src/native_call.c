@@ -418,7 +418,7 @@ static inline int w64_coalesce81_on(void)
     static int s_on = -1;
     if (__builtin_expect(s_on < 0, 0)) {
         const char *e = getenv("W64_COALESCE81");
-        s_on = (!e || e[0] != '0') ? 1 : 0;
+        s_on = (e && e[0] == '1') ? 1 : 0;
     }
     return s_on;
 }

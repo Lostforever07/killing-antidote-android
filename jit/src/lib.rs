@@ -601,6 +601,7 @@ impl JitEngine {
             self.record_failed(cacheable, target, FAIL_RELOC);
             return CompileOutcome::Fail;
         }
+        let _ = lower::patch_unaligned_sigbus_sites(target, &mut patched);
 
         // Persist unpatched template bytes + relocs + direct_calls. Only the main
         // image: the cache file is keyed by its hash+size, so a guest

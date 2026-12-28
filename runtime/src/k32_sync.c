@@ -5,6 +5,7 @@
  */
 #define _GNU_SOURCE
 #include "w64.h"
+#include <stdlib.h>
 #include <errno.h>
 #include <pthread.h>
 #include <sched.h>
@@ -1695,14 +1696,26 @@ static void worker_tid_add(int32_t tid)
         prctl(PR_SET_TIMERSLACK, 1000UL, 0, 0, 0);
         uint64_t pm = atomic_load_explicit(&g_prime_mask, memory_order_acquire);
         long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
-        if (pm && ncpu >= 4 && ncpu <= 64) {
+        const char *um_env = getenv("W64_CPU_MASK");
+        uint64_t umask = (um_env && um_env[0] && !(um_env[0] == '0' && um_env[1] == '\0'))
+            ? (uint64_t)strtoull(um_env, NULL, 16) : 0ull;
+        if ((pm || umask) && ncpu >= 2 && ncpu <= 64) {
             cpu_set_t set;
             CPU_ZERO(&set);
             int cnt = 0;
             for (long c = 0; c < ncpu; c++) {
-                if (!(pm & (1ull << c))) { CPU_SET((int)c, &set); cnt++; }
+                uint64_t bit = 1ull << c;
+                if (umask && !(umask & bit)) continue;
+                if (pm && (pm & bit)) continue;
+                CPU_SET((int)c, &set); cnt++;
             }
-            if (cnt >= 2) sched_setaffinity(0, sizeof(set), &set);
+            if (cnt < 1 && umask) {
+                CPU_ZERO(&set); cnt = 0;
+                for (long c = 0; c < ncpu; c++) {
+                    if (umask & (1ull << c)) { CPU_SET((int)c, &set); cnt++; }
+                }
+            }
+            if (cnt >= 1) sched_setaffinity(0, sizeof(set), &set);
         }
     }
 #endif

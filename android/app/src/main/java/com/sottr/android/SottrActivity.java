@@ -827,6 +827,10 @@ public class SottrActivity extends SDLActivity {
         nativeSetenv("W64_PERF_AFFINITY", perfAffinity ? "1" : "0");
         nativeSetenv("W64_PERF_LATENCY", perfLatency ? "1" : "0");
         nativeSetenv("W64_PERF_CACHE", perfCache ? "1" : "0");
+        long cpuMask = (in != null && in.hasExtra("cpu_mask"))
+                ? in.getLongExtra("cpu_mask", 0L)
+                : Launcher.cpuMask(prefs);
+        nativeSetenv("W64_CPU_MASK", cpuMask != 0L ? Long.toHexString(cpuMask) : "0");
         /* Graphics compression switches: each its own env, native forces the
          * matching game registry value at launch (see sottr_apply_gfx_switches). */
         nativeSetenv("W64_GFX_SCALE", String.valueOf(
