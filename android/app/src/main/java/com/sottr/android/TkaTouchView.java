@@ -2,11 +2,14 @@ package com.sottr.android;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
@@ -19,11 +22,15 @@ import java.util.Map;
 
 /**
  * Custom mobile shooter touch HUD for The Killing Antidote.
- * Renders crisp resolution-independent translucent metallic-glass vector icons
- * with built-in Xbox button badges (A, B, X, Y, LT, RT, RB, LS, RS, START, BACK, etc.),
- * wired directly to native Xbox 360 / XInput (nativeSetPad).
- * Left stick mirrors D-Pad ONLY when a menu cursor is active so walking in 3D
- * gameplay never triggers the weapon wheel or flashlight.
+ * Renders the original sleek translucent silver-glass PNG sprites (tka_btn_*)
+ * with compact color-coded Xbox button badges (A, B, X, Y, LT, RT, RB, LS, RS,
+ * START, BACK, etc.) for clear menu and gameplay navigation.
+ *
+ * Pure native XInput (nativeSetPad):
+ * - Left stick sends ONLY XInput Left Stick (lx, ly) so menus step 1 item at a time
+ *   without double-skipping and 3D gameplay never triggers weapon wheel / flashlight.
+ * - Right-side touch drag (and AIM/FIRE drag-look) drives XInput Right Stick (rx, ry)
+ *   with deadzone-compensated velocity so walking + rotating camera work simultaneously.
  */
 final class TkaTouchView extends View implements TouchOverlay {
     static final String PREF_TKA_LAYOUT = "tka_hud_layout_v1";
@@ -47,49 +54,31 @@ final class TkaTouchView extends View implements TouchOverlay {
     private static final int LT         = 1 << 16;
     private static final int RT         = 1 << 17;
 
-    // Icon types for crisp vector rendering
-    private static final int IC_SPRINT   = 1;
-    private static final int IC_CROUCH   = 2;
-    private static final int IC_JUMP     = 3;
-    private static final int IC_PAUSE    = 4;
-    private static final int IC_WEAPONS  = 5;
-    private static final int IC_LIGHT    = 6;
-    private static final int IC_PHONE    = 7;
-    private static final int IC_SHOULDER = 8;
-    private static final int IC_AIM      = 9;
-    private static final int IC_FIRE     = 10;
-    private static final int IC_MELEE    = 11;
-    private static final int IC_RELOAD   = 12;
-    private static final int IC_INTERACT = 13;
-    private static final int IC_HOLSTER  = 14;
-    private static final int IC_DODGE    = 15;
-    private static final int IC_INV      = 16;
-    private static final int IC_GRENADE  = 17;
-
-    // Normalized camera look sensitivity multipliers (paired with nativeLook 1.85f)
-    private static final float LOOK_SENS_X = 1.35f;
-    private static final float LOOK_SENS_Y = 1.15f;
+    // Touch-drag -> XInput Right Stick velocity tuning
+    private static final float LOOK_VEL_X = 0.72f;
+    private static final float LOOK_VEL_Y = 0.58f;
+    private static final float RS_DEADZONE_FLOOR = 0.26f;
+    private static final long  LOOK_IDLE_STOP_MS = 36L;
 
     private static final class Btn {
         final String label;
         final String badge;
         final int badgeColor;
-        final int iconType;
-        final boolean isPill;
+        final int drawableRes;
         final float defNx, defNy, defNw, defNh;
         float nx, ny, scale = 1.0f;
         final int padBits;
         final boolean dragLook;
+        Bitmap bmp;
         final RectF rect = new RectF();
         boolean pressed;
 
-        Btn(String label, String badge, int badgeColor, int iconType, boolean isPill,
+        Btn(String label, String badge, int badgeColor, int res,
             float nx, float ny, float nw, float nh, int padBits, boolean dragLook) {
             this.label = label;
             this.badge = badge;
             this.badgeColor = badgeColor;
-            this.iconType = iconType;
-            this.isPill = isPill;
+            this.drawableRes = res;
             this.defNx = this.nx = nx;
             this.defNy = this.ny = ny;
             this.defNw = nw;
@@ -100,18 +89,21 @@ final class TkaTouchView extends View implements TouchOverlay {
     }
 
     private final List<Btn> buttons = new ArrayList<>();
+    private Bitmap stickBmp;
     private final RectF stickRect = new RectF();
     private float stickNx = 0.142f, stickNy = 0.696f, stickScale = 1.0f;
     private float stickCx, stickCy, stickR;
     private float thumbX, thumbY;
     private int stickPtr = -1;
     private float lx, ly; // XInput left stick [-1..1], +ly = up
-    private int stickDpadBits;
+    private float rx, ry; // XInput right stick [-1..1], +ry = up
+    private long lastLookMoveMs;
 
     // Active pointer tracking
     private final Map<Integer, Btn> ptrBtn = new HashMap<>();
-    private final Map<Integer, float[]> ptrLook = new HashMap<>();
-    private final Map<Integer, float[]> ptrTap = new HashMap<>(); // [startX, startY, movedFlag]
+    private final Map<Integer, float[]> ptrLook = new HashMap<>(); // [prevX, prevY]
+    private final Map<Integer, Long> ptrLookTime = new HashMap<>();
+    private final Map<Integer, float[]> ptrTap = new HashMap<>();  // [startX, startY, movedFlag]
     private final Map<Integer, Long> ptrTapTime = new HashMap<>();
     private boolean hiddenForGamepad;
 
@@ -122,103 +114,111 @@ final class TkaTouchView extends View implements TouchOverlay {
     private boolean editSelectedStick;
     private float editDragDx, editDragDy;
 
-    // Reusable paints & paths
-    private final Paint glassBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint glassStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint accentArcPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    // Reusable paints & rects
+    private final Paint bmpPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint pressPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint iconFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint iconStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint knobPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pillBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pillStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pillAccentPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pillTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint badgeBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint badgeTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint knobPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint selectPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF tmpRect = new RectF();
-    private final Path tmpPath = new Path();
+
+    private final Runnable stopLookRunnable = new Runnable() {
+        @Override public void run() {
+            if (rx == 0f && ry == 0f) return;
+            long elapsed = SystemClock.uptimeMillis() - lastLookMoveMs;
+            if (elapsed >= LOOK_IDLE_STOP_MS || ptrLook.isEmpty()) {
+                rx = 0f;
+                ry = 0f;
+                publishPad();
+            } else {
+                postDelayed(this, Math.max(8L, LOOK_IDLE_STOP_MS - elapsed));
+            }
+        }
+    };
 
     TkaTouchView(Context ctx) {
         super(ctx);
         setFocusable(false);
         setClickable(false);
 
-        glassBgPaint.setStyle(Paint.Style.FILL);
-        glassBgPaint.setColor(Color.argb(145, 20, 22, 27));
+        pressPaint.setColor(Color.argb(90, 255, 68, 68));
+        knobPaint.setColor(Color.argb(135, 255, 255, 255));
 
-        glassStrokePaint.setStyle(Paint.Style.STROKE);
-        glassStrokePaint.setStrokeWidth(2.6f);
-        glassStrokePaint.setColor(Color.argb(165, 225, 232, 240));
-
-        accentArcPaint.setStyle(Paint.Style.STROKE);
-        accentArcPaint.setStrokeWidth(3.4f);
-        accentArcPaint.setStrokeCap(Paint.Cap.ROUND);
-        accentArcPaint.setColor(Color.argb(220, 232, 58, 58));
-
-        pressPaint.setStyle(Paint.Style.FILL);
-        pressPaint.setColor(Color.argb(95, 235, 62, 62));
-
-        iconFillPaint.setStyle(Paint.Style.FILL);
-        iconFillPaint.setColor(Color.WHITE);
-
-        iconStrokePaint.setStyle(Paint.Style.STROKE);
-        iconStrokePaint.setStrokeCap(Paint.Cap.ROUND);
-        iconStrokePaint.setStrokeJoin(Paint.Join.ROUND);
-        iconStrokePaint.setColor(Color.WHITE);
+        pillBgPaint.setStyle(Paint.Style.FILL);
+        pillStrokePaint.setStyle(Paint.Style.STROKE);
+        pillStrokePaint.setStrokeWidth(2.4f);
+        pillStrokePaint.setColor(Color.argb(185, 235, 238, 244));
+        pillAccentPaint.setStyle(Paint.Style.FILL);
+        pillAccentPaint.setColor(Color.argb(235, 235, 58, 58));
 
         pillTextPaint.setColor(Color.WHITE);
         pillTextPaint.setTextAlign(Paint.Align.CENTER);
         pillTextPaint.setFakeBoldText(true);
+        pillTextPaint.setShadowLayer(2f, 0f, 1f, Color.argb(150, 0, 0, 0));
 
         badgeBgPaint.setStyle(Paint.Style.FILL);
-        badgeBgPaint.setColor(Color.argb(215, 14, 16, 20));
+        badgeBgPaint.setColor(Color.argb(215, 16, 18, 22));
 
         badgeTextPaint.setTextAlign(Paint.Align.CENTER);
         badgeTextPaint.setFakeBoldText(true);
-
-        knobPaint.setStyle(Paint.Style.FILL);
-        knobPaint.setColor(Color.argb(140, 255, 255, 255));
 
         selectPaint.setStyle(Paint.Style.STROKE);
         selectPaint.setStrokeWidth(4f);
         selectPaint.setColor(Color.argb(235, 235, 185, 85));
 
+        stickBmp = decode(ctx, R.drawable.tka_btn_stick);
+
         final int COL_A   = Color.rgb(110, 235, 130); // Xbox A green
         final int COL_B   = Color.rgb(255, 105, 105); // Xbox B red
         final int COL_X   = Color.rgb(105, 185, 255); // Xbox X blue
         final int COL_Y   = Color.rgb(255, 210, 95);  // Xbox Y yellow
-        final int COL_NEU = Color.rgb(230, 235, 242); // Neutral white-silver
+        final int COL_NEU = Color.rgb(232, 236, 242); // Neutral white-silver
 
-        // Top row pills & utility buttons
-        addBtn("SPRINT",   "LS",    COL_NEU, IC_SPRINT,   true,  0.095f, 0.098f, 0.098f, 0.086f, LS,         false);
-        addBtn("CROUCH",   "RS",    COL_NEU, IC_CROUCH,   true,  0.205f, 0.098f, 0.098f, 0.086f, RS,         false);
-        addBtn("JUMP",     "Y",     COL_Y,   IC_JUMP,     true,  0.315f, 0.098f, 0.096f, 0.086f, Y,          false);
-        addBtn("PAUSE",    "START", COL_NEU, IC_PAUSE,    true,  0.422f, 0.098f, 0.090f, 0.082f, START,      false);
-        addBtn("WEAPONS",  "D\u2192", COL_NEU, IC_WEAPONS, false, 0.535f, 0.105f, 0.085f, 0.145f, DPAD_RIGHT, false);
-        addBtn("LIGHT",    "D\u2193", COL_NEU, IC_LIGHT,   false, 0.812f, 0.105f, 0.082f, 0.140f, DPAD_DOWN,  false);
-        addBtn("PHONE",    "LB+BK", COL_NEU, IC_PHONE,    false, 0.930f, 0.105f, 0.082f, 0.140f, LB | BACK,  false);
+        // Original sleek silver-glass PNG layout + JUMP (Y) & PAUSE (START) pills + Xbox markers
+        addBtn(ctx, "SPRINT",   "LS",      COL_NEU, R.drawable.tka_btn_sprint,     0.095f, 0.100f, 0.104f, 0.090f, LS,         false);
+        addBtn(ctx, "CROUCH",   "RS",      COL_NEU, R.drawable.tka_btn_crouch,     0.208f, 0.100f, 0.104f, 0.090f, RS,         false);
+        addBtn(ctx, "JUMP",     "Y",       COL_Y,   0,                             0.316f, 0.100f, 0.090f, 0.084f, Y,          false);
+        addBtn(ctx, "PAUSE",    "START",   COL_NEU, 0,                             0.415f, 0.100f, 0.090f, 0.084f, START,      false);
+        addBtn(ctx, "WEAPONS",  "D\u2192", COL_NEU, R.drawable.tka_btn_weapons,    0.524f, 0.103f, 0.088f, 0.153f, DPAD_RIGHT, false);
+        addBtn(ctx, "LIGHT",    "D\u2193", COL_NEU, R.drawable.tka_btn_flashlight, 0.812f, 0.101f, 0.085f, 0.148f, DPAD_DOWN,  false);
+        addBtn(ctx, "PHONE",    "LB+BK",   COL_NEU, R.drawable.tka_btn_phone,      0.932f, 0.101f, 0.085f, 0.148f, LB | BACK,  false);
 
-        // Left side shoulder swap
-        addBtn("SHOULDER", "LB+RS", COL_NEU, IC_SHOULDER, false, 0.098f, 0.305f, 0.082f, 0.140f, LB | RS,    false);
+        addBtn(ctx, "SHOULDER", "LB+RS",   COL_NEU, R.drawable.tka_btn_shoulder,   0.102f, 0.311f, 0.085f, 0.151f, LB | RS,    false);
 
-        // Right combat cluster
-        addBtn("AIM",      "LT",    COL_NEU, IC_AIM,      false, 0.868f, 0.294f, 0.096f, 0.172f, LT,         true);
-        addBtn("FIRE",     "RT",    COL_B,   IC_FIRE,     false, 0.735f, 0.462f, 0.128f, 0.225f, RT,         true);
-        addBtn("MELEE",    "RB",    COL_NEU, IC_MELEE,    false, 0.910f, 0.496f, 0.102f, 0.178f, RB,         false);
-        addBtn("RELOAD",   "X",     COL_X,   IC_RELOAD,   false, 0.820f, 0.655f, 0.090f, 0.158f, X,          false);
-        addBtn("HOLSTER",  "LB+RB", COL_NEU, IC_HOLSTER,  false, 0.755f, 0.812f, 0.086f, 0.150f, LB | RB,    false);
-        addBtn("DODGE",    "B",     COL_B,   IC_DODGE,    false, 0.918f, 0.865f, 0.102f, 0.178f, B,          false);
+        addBtn(ctx, "AIM",      "LT",      COL_NEU, R.drawable.tka_btn_aim,        0.868f, 0.294f, 0.101f, 0.180f, LT,         true);
+        addBtn(ctx, "FIRE",     "RT",      COL_B,   R.drawable.tka_btn_fire,       0.735f, 0.462f, 0.137f, 0.241f, RT,         true);
+        addBtn(ctx, "MELEE",    "RB",      COL_NEU, R.drawable.tka_btn_melee,      0.910f, 0.496f, 0.109f, 0.188f, RB,         false);
+        addBtn(ctx, "RELOAD",   "X",       COL_X,   R.drawable.tka_btn_reload,     0.820f, 0.655f, 0.095f, 0.167f, X,          false);
+        addBtn(ctx, "HOLSTER",  "LB+RB",   COL_NEU, R.drawable.tka_btn_holster,    0.755f, 0.808f, 0.091f, 0.161f, LB | RB,    false);
+        addBtn(ctx, "DODGE",    "B",       COL_B,   R.drawable.tka_btn_dodge,      0.920f, 0.869f, 0.109f, 0.188f, B,          false);
 
-        // Bottom row
-        addBtn("INTERACT", "A",     COL_A,   IC_INTERACT, false, 0.352f, 0.868f, 0.090f, 0.158f, A,          false);
-        addBtn("INV",      "BACK",  COL_NEU, IC_INV,      false, 0.498f, 0.878f, 0.084f, 0.148f, BACK,       false);
-        addBtn("GRENADE",  "LB+RT", COL_NEU, IC_GRENADE,  false, 0.630f, 0.878f, 0.084f, 0.148f, LB | RT,    false);
+        addBtn(ctx, "INTERACT", "A",       COL_A,   R.drawable.tka_btn_interact,   0.352f, 0.870f, 0.094f, 0.164f, A,          false);
+        addBtn(ctx, "INV",      "BACK",    COL_NEU, R.drawable.tka_btn_inventory,  0.499f, 0.884f, 0.086f, 0.153f, BACK,       false);
+        addBtn(ctx, "GRENADE",  "LB+RT",   COL_NEU, R.drawable.tka_btn_grenade,    0.632f, 0.884f, 0.088f, 0.153f, LB | RT,    false);
 
         loadCustom();
     }
 
-    private void addBtn(String label, String badge, int badgeColor, int iconType, boolean isPill,
+    private void addBtn(Context ctx, String label, String badge, int badgeColor, int res,
                         float nx, float ny, float nw, float nh, int padBits, boolean dragLook) {
-        buttons.add(new Btn(label, badge, badgeColor, iconType, isPill, nx, ny, nw, nh, padBits, dragLook));
+        Btn b = new Btn(label, badge, badgeColor, res, nx, ny, nw, nh, padBits, dragLook);
+        if (res != 0) b.bmp = decode(ctx, res);
+        buttons.add(b);
+    }
+
+    private static Bitmap decode(Context ctx, int res) {
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            return BitmapFactory.decodeResource(ctx.getResources(), res, o);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     void setEditMode(boolean on) {
@@ -306,7 +306,7 @@ final class TkaTouchView extends View implements TouchOverlay {
 
     private void relayout(int w, int h) {
         if (w <= 0 || h <= 0) return;
-        float sr = h * 0.185f * stickScale;
+        float sr = h * 0.195f * stickScale;
         stickCx = w * stickNx;
         stickCy = h * stickNy;
         stickR = sr;
@@ -317,11 +317,22 @@ final class TkaTouchView extends View implements TouchOverlay {
         for (Btn b : buttons) {
             float cx = w * b.nx;
             float cy = h * b.ny;
+            float bw = w * b.defNw * b.scale;
             float bh = h * b.defNh * b.scale;
-            float bw = b.isPill ? (w * b.defNw * b.scale) : bh;
+            if (b.bmp != null && b.bmp.getWidth() > 0 && b.bmp.getHeight() > 0) {
+                float aspect = (float) b.bmp.getWidth() / (float) b.bmp.getHeight();
+                if (aspect > 1.35f) {
+                    // Wide pill (sprint/crouch)
+                    bh = bw / aspect;
+                } else {
+                    float sz = Math.min(bw, bh);
+                    bw = sz;
+                    bh = sz;
+                }
+            }
             b.rect.set(cx - bw * 0.5f, cy - bh * 0.5f, cx + bw * 0.5f, cy + bh * 0.5f);
         }
-        pillTextPaint.setTextSize(h * 0.028f);
+        pillTextPaint.setTextSize(h * 0.026f);
         badgeTextPaint.setTextSize(h * 0.020f);
     }
 
@@ -330,258 +341,79 @@ final class TkaTouchView extends View implements TouchOverlay {
         relayout(w, h);
     }
 
-    private static boolean isMenuCursorActive() {
-        try {
-            return (SottrActivity.nativeInputContext() & 1) != 0;
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
     @Override protected void onDraw(Canvas canvas) {
         if (hiddenForGamepad && !editMode) return;
         float op = hudOpacity;
-        int alphaBg = Math.round(135 * op);
-        int alphaStroke = Math.round(175 * op);
-        int alphaIcon = Math.round(235 * op);
+        int alpha = Math.round(255 * op);
+        bmpPaint.setAlpha(alpha);
 
-        // Draw clean metallic-glass joystick
-        glassBgPaint.setAlpha(stickPtr >= 0 ? Math.min(200, alphaBg + 40) : alphaBg);
-        canvas.drawCircle(stickCx, stickCy, stickR, glassBgPaint);
-        glassStrokePaint.setAlpha(alphaStroke);
-        canvas.drawCircle(stickCx, stickCy, stickR, glassStrokePaint);
-        accentArcPaint.setAlpha(Math.round(215 * op));
-        tmpRect.set(stickCx - stickR, stickCy - stickR, stickCx + stickR, stickCy + stickR);
-        canvas.drawArc(tmpRect, -25f, 115f, false, accentArcPaint);
-
-        // Directional chevrons on joystick
-        iconStrokePaint.setAlpha(Math.round(155 * op));
-        iconStrokePaint.setStrokeWidth(Math.max(2.2f, stickR * 0.032f));
-        float chOff = stickR * 0.72f;
-        float chSz = stickR * 0.11f;
-        drawChevron(canvas, stickCx, stickCy - chOff, 0f, -chSz);
-        drawChevron(canvas, stickCx, stickCy + chOff, 0f,  chSz);
-        drawChevron(canvas, stickCx - chOff, stickCy, -chSz, 0f);
-        drawChevron(canvas, stickCx + chOff, stickCy,  chSz, 0f);
-
-        // Inner thumb knob
-        float knobR = stickR * 0.34f;
-        knobPaint.setAlpha(stickPtr >= 0 ? 185 : Math.round(95 * op));
-        canvas.drawCircle(thumbX, thumbY, knobR, knobPaint);
-        glassStrokePaint.setAlpha(Math.round(195 * op));
-        canvas.drawCircle(thumbX, thumbY, knobR, glassStrokePaint);
-
+        // Original sleek silver-glass joystick sprite
+        if (stickBmp != null) {
+            canvas.drawBitmap(stickBmp, null, stickRect, bmpPaint);
+        }
+        if (stickPtr >= 0) {
+            knobPaint.setAlpha(155);
+            canvas.drawCircle(thumbX, thumbY, stickR * 0.34f, knobPaint);
+        }
         if (editMode && editSelectedStick) {
             canvas.drawOval(stickRect, selectPaint);
         }
 
-        // Draw all control buttons with crisp vector icons + Xbox badge pills
+        // Draw all buttons (original PNG sprites or matching silver-glass pills) + Xbox badges
         for (Btn b : buttons) {
-            drawButton(canvas, b, alphaBg, alphaStroke, alphaIcon, op);
+            if (b.bmp != null) {
+                bmpPaint.setAlpha(b.pressed ? 255 : alpha);
+                canvas.drawBitmap(b.bmp, null, b.rect, bmpPaint);
+                if (b.pressed) {
+                    float r = Math.min(b.rect.width(), b.rect.height()) * 0.46f;
+                    canvas.drawCircle(b.rect.centerX(), b.rect.centerY(), r, pressPaint);
+                }
+            } else {
+                // Sleek silver-glass pill matching tka_btn_sprint / tka_btn_crouch
+                float rad = b.rect.height() * 0.28f;
+                pillBgPaint.setShader(new LinearGradient(
+                        b.rect.left, b.rect.top, b.rect.left, b.rect.bottom,
+                        Color.argb(Math.round(195 * op), 208, 212, 218),
+                        Color.argb(Math.round(205 * op), 148, 154, 162),
+                        Shader.TileMode.CLAMP));
+                canvas.drawRoundRect(b.rect, rad, rad, pillBgPaint);
+                pillBgPaint.setShader(null);
+                if (b.pressed) canvas.drawRoundRect(b.rect, rad, rad, pressPaint);
+                pillStrokePaint.setAlpha(Math.round(190 * op));
+                canvas.drawRoundRect(b.rect, rad, rad, pillStrokePaint);
+
+                // Left vertical red accent bar (matches sprint/crouch PNG style)
+                float barW = Math.max(3f, b.rect.height() * 0.055f);
+                float barX = b.rect.left + b.rect.height() * 0.14f;
+                float barPad = b.rect.height() * 0.22f;
+                tmpRect.set(barX, b.rect.top + barPad, barX + barW, b.rect.bottom - barPad);
+                pillAccentPaint.setAlpha(Math.round(230 * op));
+                canvas.drawRoundRect(tmpRect, barW * 0.5f, barW * 0.5f, pillAccentPaint);
+
+                pillTextPaint.setAlpha(Math.round(245 * op));
+                float ty = b.rect.centerY() - (pillTextPaint.descent() + pillTextPaint.ascent()) * 0.5f;
+                canvas.drawText(b.label, b.rect.centerX() + barW, ty, pillTextPaint);
+            }
+
+            // Compact color-coded Xbox badge pill at bottom edge (A, B, X, Y, LT, RT, START, BACK, etc.)
+            if (b.badge != null && !b.badge.isEmpty()) {
+                float bh = Math.max(18f, getHeight() * 0.027f);
+                float tw = badgeTextPaint.measureText(b.badge);
+                float bw = Math.max(bh * 1.15f, tw + bh * 0.65f);
+                float cx = b.rect.centerX();
+                float by = b.rect.bottom - bh * 0.18f;
+                tmpRect.set(cx - bw * 0.5f, by - bh * 0.5f, cx + bw * 0.5f, by + bh * 0.5f);
+                badgeBgPaint.setAlpha(Math.round(220 * op));
+                canvas.drawRoundRect(tmpRect, bh * 0.45f, bh * 0.45f, badgeBgPaint);
+                badgeTextPaint.setColor(b.badgeColor);
+                badgeTextPaint.setAlpha(Math.round(250 * op));
+                float bty = by - (badgeTextPaint.descent() + badgeTextPaint.ascent()) * 0.5f;
+                canvas.drawText(b.badge, cx, bty, badgeTextPaint);
+            }
+
             if (editMode && editSelectedBtn == b) {
                 canvas.drawRect(b.rect, selectPaint);
             }
-        }
-    }
-
-    private void drawChevron(Canvas c, float cx, float cy, float dx, float dy) {
-        tmpPath.reset();
-        if (dy != 0f) {
-            tmpPath.moveTo(cx - Math.abs(dy), cy - dy * 0.45f);
-            tmpPath.lineTo(cx, cy + dy * 0.55f);
-            tmpPath.lineTo(cx + Math.abs(dy), cy - dy * 0.45f);
-        } else {
-            tmpPath.moveTo(cx - dx * 0.45f, cy - Math.abs(dx));
-            tmpPath.lineTo(cx + dx * 0.55f, cy);
-            tmpPath.lineTo(cx - dx * 0.45f, cy + Math.abs(dx));
-        }
-        c.drawPath(tmpPath, iconStrokePaint);
-    }
-
-    private void drawButton(Canvas canvas, Btn b, int alphaBg, int alphaStroke, int alphaIcon, float op) {
-        float cx = b.rect.centerX();
-        float cy = b.rect.centerY();
-        float r = Math.min(b.rect.width(), b.rect.height()) * 0.5f;
-
-        glassBgPaint.setAlpha(b.pressed ? Math.min(220, alphaBg + 55) : alphaBg);
-        glassStrokePaint.setAlpha(b.pressed ? 245 : alphaStroke);
-        accentArcPaint.setAlpha(b.pressed ? 255 : Math.round(205 * op));
-
-        if (b.isPill) {
-            float rad = b.rect.height() * 0.34f;
-            canvas.drawRoundRect(b.rect, rad, rad, glassBgPaint);
-            if (b.pressed) canvas.drawRoundRect(b.rect, rad, rad, pressPaint);
-            canvas.drawRoundRect(b.rect, rad, rad,
-                    (b.iconType == IC_JUMP || b.iconType == IC_PAUSE) ? accentArcPaint : glassStrokePaint);
-
-            // Pill text (slightly shifted up to leave room for badge)
-            pillTextPaint.setAlpha(alphaIcon);
-            float ty = cy - r * 0.08f - (pillTextPaint.descent() + pillTextPaint.ascent()) * 0.5f;
-            canvas.drawText(b.label, cx, ty, pillTextPaint);
-        } else {
-            canvas.drawCircle(cx, cy, r, glassBgPaint);
-            if (b.pressed) canvas.drawCircle(cx, cy, r, pressPaint);
-            canvas.drawCircle(cx, cy, r, glassStrokePaint);
-            tmpRect.set(cx - r, cy - r, cx + r, cy + r);
-            canvas.drawArc(tmpRect, 15f, 75f, false, accentArcPaint);
-
-            // Draw crisp vector icon centered slightly above badge
-            drawVectorIcon(canvas, b.iconType, cx, cy - r * 0.08f, r * 0.50f, alphaIcon);
-        }
-
-        // Draw miniature Xbox button badge pill at bottom edge (e.g., A, B, X, Y, LT, RT, START)
-        if (b.badge != null && !b.badge.isEmpty()) {
-            float bh = Math.max(18f, getHeight() * 0.028f);
-            float tw = badgeTextPaint.measureText(b.badge);
-            float bw = Math.max(bh * 1.15f, tw + bh * 0.65f);
-            float by = b.rect.bottom - bh * 0.28f;
-            tmpRect.set(cx - bw * 0.5f, by - bh * 0.5f, cx + bw * 0.5f, by + bh * 0.5f);
-            badgeBgPaint.setAlpha(Math.round(225 * op));
-            canvas.drawRoundRect(tmpRect, bh * 0.45f, bh * 0.45f, badgeBgPaint);
-            badgeTextPaint.setColor(b.badgeColor);
-            badgeTextPaint.setAlpha(Math.round(250 * op));
-            float bty = by - (badgeTextPaint.descent() + badgeTextPaint.ascent()) * 0.5f;
-            canvas.drawText(b.badge, cx, bty, badgeTextPaint);
-        }
-    }
-
-    private void drawVectorIcon(Canvas c, int type, float cx, float cy, float s, int alpha) {
-        iconFillPaint.setAlpha(alpha);
-        iconStrokePaint.setAlpha(alpha);
-        iconStrokePaint.setStrokeWidth(Math.max(2.4f, s * 0.14f));
-
-        switch (type) {
-            case IC_AIM: {
-                // Crisp crosshair
-                c.drawCircle(cx, cy, s * 0.68f, iconStrokePaint);
-                c.drawLine(cx - s, cy, cx - s * 0.35f, cy, iconStrokePaint);
-                c.drawLine(cx + s * 0.35f, cy, cx + s, cy, iconStrokePaint);
-                c.drawLine(cx, cy - s, cx, cy - s * 0.35f, iconStrokePaint);
-                c.drawLine(cx, cy + s * 0.35f, cx, cy + s, iconStrokePaint);
-                c.drawCircle(cx, cy, s * 0.12f, iconFillPaint);
-                break;
-            }
-            case IC_FIRE: {
-                // Sleek pistol silhouette + muzzle flash
-                tmpPath.reset();
-                tmpPath.moveTo(cx - s * 0.78f, cy - s * 0.25f);
-                tmpPath.lineTo(cx + s * 0.45f, cy - s * 0.25f);
-                tmpPath.lineTo(cx + s * 0.45f, cy + s * 0.08f);
-                tmpPath.lineTo(cx - s * 0.22f, cy + s * 0.08f);
-                tmpPath.lineTo(cx - s * 0.45f, cy + s * 0.68f);
-                tmpPath.lineTo(cx - s * 0.78f, cy + s * 0.62f);
-                tmpPath.lineTo(cx - s * 0.60f, cy + s * 0.05f);
-                tmpPath.lineTo(cx - s * 0.78f, cy + s * 0.05f);
-                tmpPath.close();
-                c.drawPath(tmpPath, iconFillPaint);
-                // Muzzle rays
-                c.drawLine(cx + s * 0.60f, cy - s * 0.10f, cx + s * 0.92f, cy - s * 0.10f, iconStrokePaint);
-                c.drawLine(cx + s * 0.58f, cy - s * 0.28f, cx + s * 0.85f, cy - s * 0.50f, iconStrokePaint);
-                c.drawLine(cx + s * 0.58f, cy + s * 0.08f, cx + s * 0.85f, cy + s * 0.30f, iconStrokePaint);
-                break;
-            }
-            case IC_MELEE: {
-                // Raised fist icon
-                tmpRect.set(cx - s * 0.55f, cy - s * 0.45f, cx + s * 0.55f, cy + s * 0.35f);
-                c.drawRoundRect(tmpRect, s * 0.22f, s * 0.22f, iconStrokePaint);
-                c.drawLine(cx - s * 0.20f, cy - s * 0.45f, cx - s * 0.20f, cy - s * 0.02f, iconStrokePaint);
-                c.drawLine(cx + s * 0.15f, cy - s * 0.45f, cx + s * 0.15f, cy - s * 0.02f, iconStrokePaint);
-                c.drawLine(cx - s * 0.32f, cy + s * 0.35f, cx - s * 0.32f, cy + s * 0.72f, iconStrokePaint);
-                c.drawLine(cx + s * 0.32f, cy + s * 0.35f, cx + s * 0.32f, cy + s * 0.72f, iconStrokePaint);
-                break;
-            }
-            case IC_RELOAD: {
-                // Circular reload arrow + 2 bullets
-                tmpRect.set(cx - s * 0.78f, cy - s * 0.78f, cx + s * 0.78f, cy + s * 0.78f);
-                c.drawArc(tmpRect, -130f, 275f, false, iconStrokePaint);
-                c.drawLine(cx + s * 0.58f, cy - s * 0.58f, cx + s * 0.86f, cy - s * 0.48f, iconStrokePaint);
-                c.drawLine(cx + s * 0.58f, cy - s * 0.58f, cx + s * 0.50f, cy - s * 0.88f, iconStrokePaint);
-                c.drawLine(cx - s * 0.20f, cy - s * 0.28f, cx - s * 0.20f, cy + s * 0.32f, iconStrokePaint);
-                c.drawLine(cx + s * 0.20f, cy - s * 0.28f, cx + s * 0.20f, cy + s * 0.32f, iconStrokePaint);
-                break;
-            }
-            case IC_INTERACT: {
-                // Open door / interact icon
-                tmpRect.set(cx - s * 0.55f, cy - s * 0.75f, cx + s * 0.55f, cy + s * 0.75f);
-                c.drawRect(tmpRect, iconStrokePaint);
-                c.drawLine(cx + s * 0.15f, cy - s * 0.75f, cx + s * 0.15f, cy + s * 0.75f, iconStrokePaint);
-                c.drawCircle(cx - s * 0.08f, cy + s * 0.05f, s * 0.10f, iconFillPaint);
-                break;
-            }
-            case IC_DODGE: {
-                // Dashing figure + speed lines
-                c.drawCircle(cx + s * 0.25f, cy - s * 0.55f, s * 0.20f, iconFillPaint);
-                c.drawLine(cx + s * 0.15f, cy - s * 0.30f, cx - s * 0.12f, cy + s * 0.20f, iconStrokePaint);
-                c.drawLine(cx - s * 0.12f, cy + s * 0.20f, cx + s * 0.42f, cy + s * 0.65f, iconStrokePaint);
-                c.drawLine(cx - s * 0.12f, cy + s * 0.20f, cx - s * 0.58f, cy + s * 0.65f, iconStrokePaint);
-                c.drawLine(cx - s * 0.78f, cy - s * 0.18f, cx - s * 0.35f, cy - s * 0.18f, iconStrokePaint);
-                c.drawLine(cx - s * 0.85f, cy + s * 0.10f, cx - s * 0.45f, cy + s * 0.10f, iconStrokePaint);
-                break;
-            }
-            case IC_INV: {
-                // Backpack icon
-                tmpRect.set(cx - s * 0.56f, cy - s * 0.45f, cx + s * 0.56f, cy + s * 0.72f);
-                c.drawRoundRect(tmpRect, s * 0.24f, s * 0.24f, iconStrokePaint);
-                tmpRect.set(cx - s * 0.26f, cy - s * 0.75f, cx + s * 0.26f, cy - s * 0.42f);
-                c.drawArc(tmpRect, 180f, 180f, false, iconStrokePaint);
-                tmpRect.set(cx - s * 0.34f, cy + s * 0.05f, cx + s * 0.34f, cy + s * 0.48f);
-                c.drawRoundRect(tmpRect, s * 0.10f, s * 0.10f, iconStrokePaint);
-                break;
-            }
-            case IC_GRENADE: {
-                // Grenade icon
-                tmpRect.set(cx - s * 0.45f, cy - s * 0.28f, cx + s * 0.45f, cy + s * 0.74f);
-                c.drawOval(tmpRect, iconStrokePaint);
-                c.drawLine(cx - s * 0.42f, cy + s * 0.22f, cx + s * 0.42f, cy + s * 0.22f, iconStrokePaint);
-                c.drawLine(cx, cy - s * 0.28f, cx, cy + s * 0.72f, iconStrokePaint);
-                c.drawLine(cx, cy - s * 0.28f, cx, cy - s * 0.65f, iconStrokePaint);
-                c.drawLine(cx - s * 0.22f, cy - s * 0.65f, cx + s * 0.35f, cy - s * 0.65f, iconStrokePaint);
-                break;
-            }
-            case IC_HOLSTER: {
-                // Pistol + down arrow
-                c.drawLine(cx - s * 0.58f, cy - s * 0.32f, cx + s * 0.22f, cy - s * 0.32f, iconStrokePaint);
-                c.drawLine(cx - s * 0.42f, cy - s * 0.32f, cx - s * 0.58f, cy + s * 0.28f, iconStrokePaint);
-                c.drawLine(cx + s * 0.42f, cy - s * 0.42f, cx + s * 0.42f, cy + s * 0.58f, iconStrokePaint);
-                c.drawLine(cx + s * 0.18f, cy + s * 0.34f, cx + s * 0.42f, cy + s * 0.60f, iconStrokePaint);
-                c.drawLine(cx + s * 0.66f, cy + s * 0.34f, cx + s * 0.42f, cy + s * 0.60f, iconStrokePaint);
-                break;
-            }
-            case IC_LIGHT: {
-                // Flashlight + rays
-                c.drawLine(cx - s * 0.58f, cy + s * 0.52f, cx + s * 0.18f, cy - s * 0.24f, iconStrokePaint);
-                c.drawLine(cx + s * 0.02f, cy - s * 0.42f, cx + s * 0.36f, cy - s * 0.08f, iconStrokePaint);
-                c.drawLine(cx + s * 0.32f, cy - s * 0.48f, cx + s * 0.68f, cy - s * 0.72f, iconStrokePaint);
-                c.drawLine(cx + s * 0.46f, cy - s * 0.24f, cx + s * 0.80f, cy - s * 0.32f, iconStrokePaint);
-                break;
-            }
-            case IC_PHONE: {
-                // Smartphone icon
-                tmpRect.set(cx - s * 0.42f, cy - s * 0.72f, cx + s * 0.42f, cy + s * 0.72f);
-                c.drawRoundRect(tmpRect, s * 0.14f, s * 0.14f, iconStrokePaint);
-                c.drawCircle(cx, cy + s * 0.48f, s * 0.08f, iconFillPaint);
-                break;
-            }
-            case IC_WEAPONS: {
-                // Weapon swap icon
-                c.drawLine(cx - s * 0.58f, cy - s * 0.15f, cx + s * 0.58f, cy - s * 0.15f, iconStrokePaint);
-                c.drawLine(cx - s * 0.38f, cy - s * 0.15f, cx - s * 0.52f, cy + s * 0.42f, iconStrokePaint);
-                c.drawLine(cx + s * 0.30f, cy - s * 0.52f, cx + s * 0.58f, cy - s * 0.52f, iconStrokePaint);
-                c.drawLine(cx - s * 0.58f, cy + s * 0.58f, cx + s * 0.58f, cy + s * 0.58f, iconStrokePaint);
-                break;
-            }
-            case IC_SHOULDER: {
-                // Left-right camera swap arrows
-                c.drawLine(cx - s * 0.68f, cy - s * 0.22f, cx + s * 0.68f, cy - s * 0.22f, iconStrokePaint);
-                c.drawLine(cx + s * 0.40f, cy - s * 0.48f, cx + s * 0.68f, cy - s * 0.22f, iconStrokePaint);
-                c.drawLine(cx + s * 0.40f, cy + s * 0.04f, cx + s * 0.68f, cy - s * 0.22f, iconStrokePaint);
-                c.drawLine(cx - s * 0.68f, cy + s * 0.34f, cx + s * 0.68f, cy + s * 0.34f, iconStrokePaint);
-                c.drawLine(cx - s * 0.40f, cy + s * 0.08f, cx - s * 0.68f, cy + s * 0.34f, iconStrokePaint);
-                c.drawLine(cx - s * 0.40f, cy + s * 0.60f, cx - s * 0.68f, cy + s * 0.34f, iconStrokePaint);
-                break;
-            }
-            default:
-                break;
         }
     }
 
@@ -598,7 +430,7 @@ final class TkaTouchView extends View implements TouchOverlay {
     }
 
     private void publishPad() {
-        int held = stickDpadBits;
+        int held = 0;
         for (Btn b : buttons) b.pressed = false;
         for (Btn b : ptrBtn.values()) {
             b.pressed = true;
@@ -608,9 +440,33 @@ final class TkaTouchView extends View implements TouchOverlay {
         int rt = (held & RT) != 0 ? 255 : 0;
         int ilx = (int) (Math.max(-1f, Math.min(1f, lx)) * 32767f);
         int ily = (int) (Math.max(-1f, Math.min(1f, ly)) * 32767f);
+        int irx = (int) (Math.max(-1f, Math.min(1f, rx)) * 32767f);
+        int iry = (int) (Math.max(-1f, Math.min(1f, ry)) * 32767f);
         try {
-            SottrActivity.nativeSetPad(held & 0xFFFF, lt, rt, ilx, ily, 0, 0);
+            SottrActivity.nativeSetPad(held & 0xFFFF, lt, rt, ilx, ily, irx, iry);
         } catch (Throwable ignored) { }
+    }
+
+    private static float applyDeadzoneBypass(float v) {
+        float av = Math.abs(v);
+        if (av < 0.015f) return 0f;
+        float mapped = RS_DEADZONE_FLOOR + (1f - RS_DEADZONE_FLOOR) * Math.min(1f, av);
+        return v > 0f ? mapped : -mapped;
+    }
+
+    private void applyLookDelta(float dx, float dy, long dtMs, int w, int h) {
+        if (w <= 0 || h <= 0) return;
+        float dtSec = Math.max(0.008f, Math.min(0.045f, dtMs / 1000f));
+        float vx = (dx / (float) w) / dtSec * LOOK_VEL_X;
+        float vy = (-dy / (float) h) / dtSec * LOOK_VEL_Y; // XInput +Y = look up
+        float tx = applyDeadzoneBypass(Math.max(-1f, Math.min(1f, vx)));
+        float ty = applyDeadzoneBypass(Math.max(-1f, Math.min(1f, vy)));
+        rx = rx * 0.30f + tx * 0.70f;
+        ry = ry * 0.30f + ty * 0.70f;
+        lastLookMoveMs = SystemClock.uptimeMillis();
+        removeCallbacks(stopLookRunnable);
+        postDelayed(stopLookRunnable, LOOK_IDLE_STOP_MS);
+        publishPad();
     }
 
     private void updateStick(float x, float y) {
@@ -625,18 +481,9 @@ final class TkaTouchView extends View implements TouchOverlay {
         thumbX = stickCx + dx;
         thumbY = stickCy + dy;
 
+        // Pure XInput Left Stick only (no D-Pad mirroring -> 1 step per push in menus, zero weapon-wheel bleed)
         lx = maxD > 1f ? (dx / maxD) : 0f;
         ly = maxD > 1f ? (-dy / maxD) : 0f; // XInput +Y is up
-
-        // Mirror D-Pad ONLY when menu/cursor is active so walking in 3D never opens weapon wheel / flashlight
-        int sb = 0;
-        if (isMenuCursorActive()) {
-            if (ly >  0.55f) sb |= DPAD_UP;
-            if (ly < -0.55f) sb |= DPAD_DOWN;
-            if (lx < -0.55f) sb |= DPAD_LEFT;
-            if (lx >  0.55f) sb |= DPAD_RIGHT;
-        }
-        stickDpadBits = sb;
         publishPad();
     }
 
@@ -646,7 +493,6 @@ final class TkaTouchView extends View implements TouchOverlay {
         thumbY = stickCy;
         lx = 0f;
         ly = 0f;
-        stickDpadBits = 0;
         publishPad();
     }
 
@@ -703,6 +549,7 @@ final class TkaTouchView extends View implements TouchOverlay {
         int pid = ev.getPointerId(idx);
         int w = getWidth(), h = getHeight();
         float tapSlop = Math.max(20f, h * 0.028f);
+        long now = SystemClock.uptimeMillis();
 
         switch (action) {
             case MotionEvent.ACTION_DOWN:
@@ -720,13 +567,15 @@ final class TkaTouchView extends View implements TouchOverlay {
                     publishPad();
                     if (hit.dragLook) {
                         ptrLook.put(pid, new float[]{x, y});
+                ptrLookTime.put(pid, now);
                     }
                     invalidate();
                     return true;
                 }
                 ptrLook.put(pid, new float[]{x, y});
+                ptrLookTime.put(pid, now);
                 ptrTap.put(pid, new float[]{x, y, 0f});
-                ptrTapTime.put(pid, SystemClock.uptimeMillis());
+                ptrTapTime.put(pid, now);
                 return true;
             }
 
@@ -747,12 +596,15 @@ final class TkaTouchView extends View implements TouchOverlay {
                         needDraw = true;
                     } else if (ptrLook.containsKey(id) && w > 0 && h > 0) {
                         float[] prev = ptrLook.get(id);
-                        float dx = ((x - prev[0]) / (float) w) * LOOK_SENS_X;
-                        float dy = ((y - prev[1]) / (float) h) * LOOK_SENS_Y;
+                        float dx = x - prev[0];
+                        float dy = y - prev[1];
+                        Long prevT = ptrLookTime.get(id);
+                        long dtMs = prevT != null ? Math.max(8L, now - prevT) : 16L;
                         prev[0] = x;
                         prev[1] = y;
-                        if (Math.abs(dx) > 0.0002f || Math.abs(dy) > 0.0002f) {
-                            try { SottrActivity.nativeLook(dx, dy); } catch (Throwable ignored) { }
+                        ptrLookTime.put(id, now);
+                        if (Math.abs(dx) > 0.5f || Math.abs(dy) > 0.5f) {
+                            applyLookDelta(dx, dy, dtMs, w, h);
                         }
                     }
                 }
@@ -768,11 +620,18 @@ final class TkaTouchView extends View implements TouchOverlay {
                 } else {
                     if (pid == stickPtr) releaseStick();
                     if (ptrBtn.remove(pid) != null) publishPad();
-                    ptrLook.remove(pid);
+                    boolean wasLook = ptrLook.remove(pid) != null;
+                    ptrLookTime.remove(pid);
+                    if (wasLook && ptrLook.isEmpty()) {
+                        removeCallbacks(stopLookRunnable);
+                        rx = 0f;
+                        ry = 0f;
+                        publishPad();
+                    }
                     float[] tap = ptrTap.remove(pid);
                     Long t0 = ptrTapTime.remove(pid);
                     if (tap != null && tap[2] == 0f && t0 != null && w > 0 && h > 0
-                            && (SystemClock.uptimeMillis() - t0) < 350L) {
+                            && (now - t0) < 350L) {
                         float nx = Math.max(0f, Math.min(1f, ev.getX(idx) / (float) w));
                         float ny = Math.max(0f, Math.min(1f, ev.getY(idx) / (float) h));
                         try { SottrActivity.nativeTap(nx, ny); } catch (Throwable ignored) { }
@@ -793,14 +652,17 @@ final class TkaTouchView extends View implements TouchOverlay {
     }
 
     @Override public void clearInput(String why) {
+        removeCallbacks(stopLookRunnable);
         stickPtr = -1;
         thumbX = stickCx;
         thumbY = stickCy;
         lx = 0f;
         ly = 0f;
-        stickDpadBits = 0;
+        rx = 0f;
+        ry = 0f;
         ptrBtn.clear();
         ptrLook.clear();
+        ptrLookTime.clear();
         ptrTap.clear();
         ptrTapTime.clear();
         publishPad();
