@@ -16,7 +16,7 @@ name: Build AOT APK (Clean, on-device precompile)
 on:
   push:
     branches:
-      - sekiro-main
+      - main
   workflow_dispatch:
     inputs:
       publish_release:
@@ -77,7 +77,7 @@ jobs:
           DF_HASH: ${{ hashFiles('docker/Dockerfile') }}
         run: |
           OWNER="$(echo "${{ github.repository_owner }}" | tr "[:upper:]" "[:lower:]")"
-          IMAGE="ghcr.io/${OWNER}/sekiro-android-builder"
+          IMAGE="ghcr.io/${OWNER}/killing-antidote-android-builder"
           TAG="df-${DF_HASH:0:16}"
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
@@ -195,29 +195,28 @@ jobs:
       # in-place update over the previous build. Without this each runner
       # generated a fresh ephemeral key, Android refused the update, and
       # uninstalling wiped the imported 37 GB game data in Android/data.
-      # Fail loudly instead of ever falling back to an ephemeral key.
-      - name: Restore stable signing keystore from secrets
+      - name: Restore signing keystore (optional secret, falls back to debug signing)
         env:
           SOTTR_KEYSTORE_BASE64: ${{ secrets.SOTTR_KEYSTORE_BASE64 }}
+          SOTTR_KEYSTORE_PASSWORD: ${{ secrets.SOTTR_KEYSTORE_PASSWORD }}
+          SOTTR_KEY_PASSWORD: ${{ secrets.SOTTR_KEY_PASSWORD }}
         run: |
-          if [ -z "$SOTTR_KEYSTORE_BASE64" ]; then
-            echo "::error::SOTTR_KEYSTORE_BASE64 secret missing — refusing to build with an ephemeral signing key (would break in-place updates)."
-            exit 1
-          fi
-          mkdir -p work
-          printf '%s' "$SOTTR_KEYSTORE_BASE64" | base64 -d > work/release.keystore
-          test -s work/release.keystore
-          echo "Stable signing keystore restored ($(stat -c%s work/release.keystore) bytes)."
-          # Strictly increasing versionCode per CI run -> always an update.
           echo "SOTTR_VERSION_CODE=$((1000 + ${{ github.run_number }}))" >> "$GITHUB_ENV"
+          if [ -n "$SOTTR_KEYSTORE_BASE64" ]; then
+            mkdir -p work
+            printf '%s' "$SOTTR_KEYSTORE_BASE64" | base64 -d > work/release.keystore
+            test -s work/release.keystore
+            echo "SOTTR_KEYSTORE=/w/work/release.keystore" >> "$GITHUB_ENV"
+            echo "SOTTR_KEYSTORE_TYPE=PKCS12" >> "$GITHUB_ENV"
+            echo "SOTTR_KEY_ALIAS=sottrrecomp" >> "$GITHUB_ENV"
+            echo "Stable signing keystore restored ($(stat -c%s work/release.keystore) bytes)."
+          else
+            echo "::warning::SOTTR_KEYSTORE_BASE64 not set; building with standard debug signing key."
+          fi
 
       - name: Build clean-room AOT APK
         env:
-          # Path inside the build container (repo is mounted at /w).
-          SOTTR_KEYSTORE: /w/work/release.keystore
-          SOTTR_KEYSTORE_TYPE: PKCS12
           SOTTR_KEYSTORE_PASSWORD: ${{ secrets.SOTTR_KEYSTORE_PASSWORD }}
-          SOTTR_KEY_ALIAS: sottrrecomp
           SOTTR_KEY_PASSWORD: ${{ secrets.SOTTR_KEY_PASSWORD }}
         run: |
           chmod +x build.sh tools/build.sh tools/build_android_so.sh tools/build_dxvk_android.sh tools/fetch_deps.sh
@@ -425,9 +424,9 @@ jobs:
       - name: Upload AOT APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: shadow-of-the-tomb-raider-android-aot-apk
+          name: killing-antidote-android-aot-apk
           path: |
-            out/ShadowOfTheTombRaider-Android-AOT-*.apk
+            out/*.apk
             out/SHA256SUMS.txt
           retention-days: 30
 
@@ -437,7 +436,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ github.event.inputs.release_tag || 'v1.2.0' }}"
-          APK=$(ls out/ShadowOfTheTombRaider-Android-AOT-*.apk | head -n 1)
+          APK=$(ls out/*.apk | head -n 1)
           NOTES="**On-device precompiled AOT only** (no Lazy JIT, no JIT during gameplay; zero copyrighted game files). Bring your own legal PC copy: import your **PC Shadow of the Tomb Raider (DirectX 11)** folder or ZIP/ZIP64 pack, and on first launch your phone precompiles your own \`SOTTR.exe\` to ARM64 (Cranelift) and locks the local cache before the game starts. Graphics via DXVK 2.7.1 (modern-dxvk, DXVK-only). No game files, AOT cache, or saves are included or shared. See CHANGELOG.md for what changed and what is not yet device-proven. https://github.com/Rinto02/shadow-of-the-tomb-raider-android"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists — refusing to clobber canonically signed release APK with ephemeral CI key."
