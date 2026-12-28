@@ -114,7 +114,7 @@ final class TkaTouchView extends View implements TouchOverlay {
 
         pressPaint.setColor(Color.argb(90, 255, 68, 68));
         knobPaint.setColor(Color.argb(135, 255, 255, 255));
-        pillBgPaint.setColor(Color.argb(150, 175, 180, 186));
+        pillBgPaint.setColor(Color.argb(195, 24, 26, 30));
         pillStrokePaint.setStyle(Paint.Style.STROKE);
         pillStrokePaint.setStrokeWidth(3f);
         pillStrokePaint.setColor(Color.argb(210, 230, 60, 60));

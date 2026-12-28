@@ -174,6 +174,17 @@ void w64_backtrace(CPU *c)
             n++;
         }
     }
+    if (c->rip) {
+        w64_module_t *mr = w64_module_by_va(c->rip);
+        if (mr && c->rip >= mr->base + 0x1010 && c->rip + 16 <= mr->base + mr->size) {
+            const uint8_t *br = (const uint8_t *)(uintptr_t)(c->rip - 16);
+            char rhex[160];
+            int rpos = 0;
+            for (int i = 0; i < 32 && rpos + 4 < (int)sizeof rhex; i++)
+                rpos += snprintf(rhex + rpos, sizeof rhex - (size_t)rpos, "%02x ", br[i]);
+            w64_log("  code[rip %#llx-16..+16]: %s", (unsigned long long)c->rip, rhex);
+        }
+    }
     if (first_caller) {
         w64_module_t *m = w64_module_by_va(first_caller);
         if (m && first_caller >= m->base + 0x1020 && first_caller + 16 <= m->base + m->size) {

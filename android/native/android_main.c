@@ -844,7 +844,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
      * built-in profile regex matching this path. */
     setenv("DXVK_LOG_PATH", w64_userdir, 0);
     setenv("DXVK_LOG_LEVEL", "none", 0); /* routine spam off, see above */
-    setenv("SOTTR_DXVK_EXE_PATH", "Sekiro/sekiro.exe", 0);
+    setenv("SOTTR_DXVK_EXE_PATH", "TheKillingAntidote/Binaries/Win64/TheKillingAntidote-Win64-Shipping.exe", 0);
     setenv("HP_STUTTER", "1", 0);
     {
         const char *e79_mc = getenv("W64_PERF79");
@@ -1190,121 +1190,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     setenv("W64_SCREEN", scr, 1);
     { extern void sottr_reg_defaults(void); sottr_reg_defaults(); }
     { extern void sottr_apply_gfx_switches(void); sottr_apply_gfx_switches(); }
-    {
-        /* Write real Sekiro GraphicsConfig.xml (UTF-16LE with BOM) into W64_SAVEDIR */
-        const char *sd = getenv("W64_SAVEDIR");
-        if (sd && *sd) {
-            int is_low = (strcmp(preset, "low") == 0 || strcmp(preset, "performance") == 0);
-            int is_high = (strcmp(preset, "high") == 0 || strcmp(preset, "original") == 0);
-            int is_max = strcmp(preset, "max") == 0;
-            const char *base = is_low ? "LOW" : (is_max ? "MAX" : (is_high ? "HIGH" : "MEDIUM"));
-            const char *e_tex = getenv("W64_GFX_TEX_LOW");
-            const char *e_shd = getenv("W64_GFX_SHADOW_LOW");
-            const char *e_ao  = getenv("W64_GFX_AO_OFF");
-            const char *e_vol = getenv("W64_GFX_VOL_OFF");
-            const char *e_ssr = getenv("W64_GFX_SSR_OFF");
-            const char *e_lod = getenv("W64_GFX_LOD_LOW");
-            const char *e_lgt = getenv("W64_GFX_LIGHT_LOW");
-            const char *e_fx  = getenv("W64_GFX_FX_LOW");
-            const char *e_wat = getenv("W64_GFX_WATER_LOW");
-            const char *e_sha = getenv("W64_GFX_SHADE_LOW");
-            const char *e_aa  = getenv("W64_AA_MODE"); if (!e_aa || !*e_aa) e_aa = getenv("W64_AA");
-            const char *e_mb  = getenv("W64_MOTION_BLUR");
-            const char *e_dof = getenv("W64_DOF");
-            const char *q_tex = (e_tex && *e_tex == '1') ? "LOW" : base;
-            const char *e_tq = getenv("W64_GFX_TEX_QUAL");
-            if (e_tq && *e_tq) {
-                if (strcmp(e_tq, "high") == 0) q_tex = "HIGH";
-                else if (strcmp(e_tq, "medium") == 0) q_tex = "MEDIUM";
-                else q_tex = "LOW";
-            }
-            const char *q_shd = (e_shd && *e_shd == '1') ? "LOW" : base;
-            const char *q_ao  = (e_ao  && *e_ao  == '1') ? "DISABLE" : (is_low ? "DISABLE" : base);
-            const char *q_vol = (e_vol && *e_vol == '1') ? "DISABLE" : (is_low ? "DISABLE" : base);
-            const char *q_ref = (e_ssr && *e_ssr == '1') ? "LOW" : base;
-            const char *q_lod = (e_lod && *e_lod == '1') ? "LOW" : base;
-            const char *q_lgt = (e_lgt && *e_lgt == '1') ? "LOW" : base;
-            const char *q_fx  = (e_fx  && *e_fx  == '1') ? "LOW" : base;
-            const char *q_wat = (e_wat && *e_wat == '1') ? "LOW" : base;
-            const char *q_sha = (e_sha && *e_sha == '1') ? "LOW" : base;
-            const char *q_aa  = (e_aa  && strcmp(e_aa, "off") == 0) ? "OFF" : "ON";
-            const char *q_mb  = (e_mb  && *e_mb  == '1') ? "MEDIUM" : "DISABLE";
-            const char *q_dof = (e_dof && *e_dof == '1') ? "MEDIUM" : "DISABLE";
-            const char *e_cgfx = getenv("W64_CUSTOM_GFX");
-            if (strcmp(preset, "custom") == 0 && e_cgfx && *e_cgfx) {
-                int cv[13] = {1,1,0,0,0,1,1,1,1,1,1,1,0};
-                int parsed = sscanf(e_cgfx, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
-                    &cv[0],&cv[1],&cv[2],&cv[3],&cv[4],&cv[5],&cv[6],
-                    &cv[7],&cv[8],&cv[9],&cv[10],&cv[11],&cv[12]);
-                if (parsed == 13) {
-                    const char *lv4[4] = {"DISABLE", "LOW", "MEDIUM", "HIGH"};
-                    const char *lv3[4] = {"LOW", "LOW", "MEDIUM", "HIGH"};
-                    for (int i = 0; i < 13; i++) {
-                        if (cv[i] < 0) cv[i] = 0;
-                        if (cv[i] > 3) cv[i] = 3;
-                    }
-                    q_tex = lv3[cv[0]];
-                    q_aa  = cv[1] == 0 ? "OFF" : "ON";
-                    q_ao  = lv4[cv[2]];
-                    q_dof = lv4[cv[3]];
-                    q_mb  = lv4[cv[4]];
-                    q_shd = lv3[cv[5]]; /* floor at LOW to avoid death-screen crash */
-                    q_lgt = lv3[cv[6]];
-                    q_fx  = lv3[cv[7]];
-                    q_lod = lv3[cv[8]];
-                    q_ref = lv3[cv[9]];
-                    q_wat = lv3[cv[10]];
-                    q_sha = lv3[cv[11]];
-                    q_vol = lv4[cv[12]];
-                }
-            }
-            int rw = g_sw, rh = g_sh;
-            char xml[2048];
-            int n = snprintf(xml, sizeof xml,
-                "<?xml version=\"1.0\" encoding=\"UTF-16\" ?>\r\n"
-                "<config>\r\n"
-                "<ScreenMode>WINDOW</ScreenMode>\r\n"
-                "<Resolution-WindowScreenWidth>%d</Resolution-WindowScreenWidth>\r\n"
-                "<Resolution-WindowScreenHeight>%d</Resolution-WindowScreenHeight>\r\n"
-                "<Resolution-FullScreenWidth>%d</Resolution-FullScreenWidth>\r\n"
-                "<Resolution-FullScreenHeight>%d</Resolution-FullScreenHeight>\r\n"
-                "<Auto-detectBestRenderingSettings>OFF</Auto-detectBestRenderingSettings>\r\n"
-                "<QualitySetting>CUSTOM</QualitySetting>\r\n"
-                "<TextureQuality>%s</TextureQuality>\r\n"
-                "<Antialiasing>%s</Antialiasing>\r\n"
-                "<SSAO>%s</SSAO>\r\n"
-                "<DepthOfField>%s</DepthOfField>\r\n"
-                "<MotionBlur>%s</MotionBlur>\r\n"
-                "<ShadowQuality>%s</ShadowQuality>\r\n"
-                "<LightingQuality>%s</LightingQuality>\r\n"
-                "<EffectsQuality>%s</EffectsQuality>\r\n"
-                "<ReflectionQuality>%s</ReflectionQuality>\r\n"
-                "<WaterSurfaceQuality>%s</WaterSurfaceQuality>\r\n"
-                "<ShadeQuality>%s</ShadeQuality>\r\n"
-                "<VolumetricEffectQuality>%s</VolumetricEffectQuality>\r\n"
-                "<LodQuality>%s</LodQuality>\r\n"
-                "</config>\r\n",
-                rw, rh, rw, rh,
-                q_tex, q_aa, q_ao, q_dof, q_mb,
-                q_shd, q_lgt, q_fx, q_ref, q_wat, q_sha, q_vol, q_lod);
-            if (n > 0 && n < (int)sizeof xml) {
-                char gp[1280];
-                snprintf(gp, sizeof gp, "%s/GraphicsConfig.xml", sd);
-                FILE *gf = fopen(gp, "wb");
-                if (gf) {
-                    unsigned char bom[2] = {0xFF, 0xFE};
-                    fwrite(bom, 1, 2, gf);
-                    for (int i = 0; i < n; i++) {
-                        unsigned char u16[2] = {(unsigned char)xml[i], 0};
-                        fwrite(u16, 1, 2, gf);
-                    }
-                    fclose(gf);
-                    w64_log_error("[sekiro] GraphicsConfig.xml written (%dx%d preset=%s tex=%s shadow=%s ssao=%s vol=%s fx=%s lod=%s)",
-                        rw, rh, preset, q_tex, q_shd, q_ao, q_vol, q_fx, q_lod);
-                }
-            }
-        }
-    }
+    /* The Killing Antidote is UE4 and uses GameUserSettings.ini (not Sekiro GraphicsConfig.xml). */
     { extern void w64_seed_profile(void); w64_seed_profile(); }
     /* saves=private-v1 + remote-storage-snapshot-v1: prewarm the saves
      * snapshot off-thread long before Continue/New Game is reachable. */

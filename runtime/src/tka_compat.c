@@ -25,6 +25,45 @@ static void ret_e_notimpl_(CPU *c) { RET(0x80004001u); }    /* E_NOTIMPL */
 static void ret_ngx_unsupported_(CPU *c) { RET(0xBAD00001u); }
 static void ret_aftermath_fail_(CPU *c) { RET(0xBAD00001u); }
 
+/* ---- DSOUND.dll (return DSERR_NODRIVER so UE4 falls back to XAudio2/WASAPI) ---- */
+static void dsound_create_nodriver_(CPU *c)
+{
+    if (A(1)) wr64(A(1), 0);
+    RET(0x88780078u); /* DSERR_NODRIVER */
+}
+static void dsound_fullduplex_nodriver_(CPU *c)
+{
+    if (A(7)) wr64(A(7), 0);
+    if (A(8)) wr64(A(8), 0);
+    if (A(9)) wr64(A(9), 0);
+    RET(0x88780078u); /* DSERR_NODRIVER */
+}
+static void dsound_get_device_id_(CPU *c)
+{
+    RET(0x88780078u); /* DSERR_NODRIVER */
+}
+
+/* ---- OLEAUT32.dll missing ordinals (#10 VariantCopy, #26 SafeArrayPutElement) ---- */
+static void oa_variant_copy_(CPU *c)
+{
+    uint64_t dst = A(0), src_v = A(1);
+    if (!dst || !src_v) { RET(0x80070057u); return; } /* E_INVALIDARG */
+    if (dst != src_v) memcpy(AP(0), AP(1), 24);
+    RET(0); /* S_OK */
+}
+
+/* ---- api-ms-win-crt-string-l1-1-0.dll!wcscpy (UTF-16LE) ---- */
+static void crt_wcscpy_(CPU *c)
+{
+    uint16_t *dst = (uint16_t *)AP(0);
+    const uint16_t *src_s = (const uint16_t *)AP(1);
+    if (dst && src_s) {
+        size_t i = 0;
+        while ((dst[i] = src_s[i]) != 0) i++;
+    }
+    RET(A(0));
+}
+
 /* ---- NVIDIA GeForce NOW SDK (GfnRuntimeSdk.dll) ---- */
 static void gfn_is_running_in_cloud_(CPU *c) { if (A(0)) wr8(A(0), 0); RET(0); }
 static void gfn_is_title_available_(CPU *c)  { if (A(1)) wr8(A(1), 0); RET(0); }
@@ -448,6 +487,34 @@ static const w64_export_t tka_compat_exports[] = {
     { "msvcp140.dll", "?__ExceptionPtrRethrow@@YAXPEBX@Z", ret0_ },
     { "msvcp140.dll", "?__ExceptionPtrCurrentException@@YAXPEAX@Z", msvcp_exc_ptr_current_ },
     { "msvcp140.dll", "?__ExceptionPtrAssign@@YAXPEAXPEBX@Z", msvcp_exc_ptr_assign_ },
+
+    /* Build #4 runtime-logged missing imports (DSOUND, OLEAUT32, UCRT wcscpy) */
+    { "DSOUND.dll", "#1",                            dsound_create_nodriver_ },
+    { "DSOUND.dll", "DirectSoundCreate",             dsound_create_nodriver_ },
+    { "DSOUND.dll", "#2",                            ret0_ },
+    { "DSOUND.dll", "DirectSoundEnumerateA",         ret0_ },
+    { "DSOUND.dll", "#3",                            ret0_ },
+    { "DSOUND.dll", "DirectSoundEnumerateW",         ret0_ },
+    { "DSOUND.dll", "#6",                            dsound_create_nodriver_ },
+    { "DSOUND.dll", "DirectSoundCaptureCreate",      dsound_create_nodriver_ },
+    { "DSOUND.dll", "#7",                            ret0_ },
+    { "DSOUND.dll", "DirectSoundCaptureEnumerateA",  ret0_ },
+    { "DSOUND.dll", "#8",                            ret0_ },
+    { "DSOUND.dll", "DirectSoundCaptureEnumerateW",  ret0_ },
+    { "DSOUND.dll", "#9",                            dsound_get_device_id_ },
+    { "DSOUND.dll", "GetDeviceID",                   dsound_get_device_id_ },
+    { "DSOUND.dll", "#10",                           dsound_fullduplex_nodriver_ },
+    { "DSOUND.dll", "DirectSoundFullDuplexCreate",   dsound_fullduplex_nodriver_ },
+    { "DSOUND.dll", "#11",                           dsound_create_nodriver_ },
+    { "DSOUND.dll", "DirectSoundCreate8",            dsound_create_nodriver_ },
+    { "DSOUND.dll", "#12",                           dsound_create_nodriver_ },
+    { "DSOUND.dll", "DirectSoundCaptureCreate8",     dsound_create_nodriver_ },
+    { "OLEAUT32.dll", "#10",                         oa_variant_copy_ },
+    { "OLEAUT32.dll", "VariantCopy",                 oa_variant_copy_ },
+    { "OLEAUT32.dll", "#26",                         ret_e_notimpl_ },
+    { "OLEAUT32.dll", "SafeArrayPutElement",         ret_e_notimpl_ },
+    { "api-ms-win-crt-string-l1-1-0.dll", "wcscpy",  crt_wcscpy_ },
+    { "ucrtbase.dll", "wcscpy",                      crt_wcscpy_ },
 
     { NULL, NULL, NULL }
 };

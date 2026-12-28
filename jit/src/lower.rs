@@ -1387,6 +1387,8 @@ pub unsafe extern "C" fn se_jit_unsupported(c: *mut SeCpu, pc: u64, mnemonic_id:
 #[no_mangle]
 pub unsafe extern "C" fn se_jit_idiv(c: *mut SeCpu, divisor: u64, size: u32, signed: u32) -> i32 {
     if divisor == 0 {
+        eprintln!("[jit] SE_TRAP idiv divisor=0 size={} signed={} rax={:#x} rdx={:#x} rip={:#x}",
+                  size, signed, (*c).r[0], (*c).r[2], (*c).rip);
         (*c).error = SE_TRAP;
         return SE_TRAP;
     }

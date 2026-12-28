@@ -665,7 +665,7 @@ public class Launcher extends Activity {
         }
         if (modsBtn != null) {
             modsBtn.setRow("Mod Loader", ModManager.summaryText(this, p),
-                    "Sekiro Mod Engine (.zip/.rar/.7z or folder import)");
+                    "The Killing Antidote Mod Manager (.pak / .zip / .7z)");
         }
         refreshModsPage();
     }
@@ -713,7 +713,7 @@ public class Launcher extends Activity {
     private void appendDiagnosticHeader(StringBuilder sb) {
         migrateGfxRealV1(getSharedPreferences(PREFS, MODE_PRIVATE));
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
-        sb.append("=== Sekiro: Shadows Die Twice Android Diagnostic Header ===\n");
+        sb.append("=== The Killing Antidote Android Diagnostic Header ===\n");
         sb.append("App: v").append(BuildConfig.VERSION_NAME)
           .append(" (code ").append(BuildConfig.VERSION_CODE)
           .append(", on-device AOT aot=on-device-v3 aot-harvest-v2 aot-compile-v3 sottrjit-v7 sync-transition-v1 code-l1=8192 com-cache=512 hud=5ms registry=loaded sottr-eclipse-launcher-v1 pad-nav=1 touch-back=1 dxvk-only-v2 gfx-real-v1 winfg-v1 upscale-v1 hud-honest-v1)").append(")\n");
@@ -883,7 +883,7 @@ public class Launcher extends Activity {
         Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("text/plain");
-        i.putExtra(Intent.EXTRA_TITLE, "sottr-log-" + ts + ".txt");
+        i.putExtra(Intent.EXTRA_TITLE, "tka-log-" + ts + ".txt");
         try {
             startActivityForResult(i, EXPORT_LOG);
         } catch (Exception e) {
@@ -1692,6 +1692,7 @@ public class Launcher extends Activity {
             // Both layouts back to defaults, Native selected again.
             SharedPreferences.Editor e = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
             NativePadView.clearSavedPositions(e);
+            TkaTouchView.clearSaved(e);
             e.putString(PREF_TOUCH_LAYOUT, TOUCH_LAYOUT_NATIVE)
                     .remove(NativePadView.PREF_NATIVE_SCALE)
                     .remove(PadView.PREF_PAD_CUSTOM)
@@ -1728,7 +1729,7 @@ public class Launcher extends Activity {
         RowButton githubBtn = featureButton(0, v -> {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW,
-                        Uri.parse("https://github.com/Rinto02/shadow-of-the-tomb-raider-android")));
+                        Uri.parse("https://github.com/Lostforever07/killing-antidote-android")));
             } catch (Exception ignored) { }
         });
         githubBtn.setRow(getString(R.string.btn_github_short), null, getString(R.string.github_detail));
@@ -1745,10 +1746,10 @@ public class Launcher extends Activity {
             ImageView logoIv = new ImageView(this);
             logoIv.setImageBitmap(logoBmp);
             logoIv.setScaleType(ImageView.ScaleType.FIT_START);
-            int lw = Math.min(u(820), Math.round(screenW * 0.42f));
-            int lh = Math.max(u(140), Math.round(lw * (logoBmp.getHeight() / (float) logoBmp.getWidth())));
-            place(home, logoIv, contentX, u(54), lw, lh);
-            menuStartY = u(54) + lh + u(46);
+            int lw = Math.min(u(560), Math.round(screenW * 0.30f));
+            int lh = Math.min(u(245), Math.max(u(130), Math.round(lw * (logoBmp.getHeight() / (float) logoBmp.getWidth()))));
+            place(home, logoIv, contentX + u(42), u(26), lw, lh);
+            menuStartY = u(26) + lh + u(22);
         } else {
             TextView homeTitle = uiText(88, GOLD);
             homeTitle.setText("THE KILLING ANTIDOTE");
@@ -1774,19 +1775,25 @@ public class Launcher extends Activity {
                 showStatus("Grant All Files Access first, then tap PLAY again.");
                 return;
             }
+            String chosen = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_CUSTOM_GAME_DIR, "");
+            if (chosen == null || chosen.isEmpty()) {
+                showStatus("Choose your The Killing Antidote PC folder first.");
+                pickFolder();
+                return;
+            }
             File gd = gameDir(this);
             if (GameImporter.installed(gd)) {
                 startGame();
             } else {
-                showStatus("Select your The Killing Antidote PC folder first.");
+                showStatus("Game exe not found in selected folder. Choose your PC game folder.");
                 pickFolder();
             }
         });
         String[] homeNames = {"PLAY", "PERFORMANCE", "CONTROLS", "MODS", "STORAGE", "EXIT", "EXPORT LOG"};
         RowButton[] menu = new RowButton[homeNames.length];
         menu[0] = play;
-        int itemH = u(88);
-        int itemStep = u(100);
+        int itemH = u(74);
+        int itemStep = u(82);
         for (int i = 0; i < menu.length; i++) {
             if (menu[i] == null) menu[i] = new RowButton(RowButton.MENU);
             menu[i].setRow(homeNames[i], null, null);
@@ -1896,7 +1903,7 @@ public class Launcher extends Activity {
                 String g = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_COLOR_GRADE, "off");
                 return "vivid".equals(g) ? "Vivid" : "Off (Original)";
             },
-            "Boosts vibrance and removes Sekiro's grey tint inside SGSR1 at 0 FPS cost.",
+            "Boosts vibrance and contrast inside SGSR1 at 0 FPS cost.",
             () -> {
                 String cur = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_COLOR_GRADE, "off");
                 if (!"vivid".equals(cur)) cur = "off";
@@ -2043,7 +2050,7 @@ public class Launcher extends Activity {
                 if ("50".equals(g)) return "50% (Balanced)";
                 return "100% (Default)";
             },
-            "Reduces or disables Sekiro grass clusters for higher FPS. Takes effect without recompiling cache.",
+            "Controls UE4 foliage and grass density for higher FPS. Applies on next launch.",
             () -> showRadioDialog("Grass density",
                 new String[]{"Off (Fastest - no grass)", "50% (Balanced - half grass)", "100% (Default - full grass)"},
                 new String[]{"off", "50", "100"},
@@ -2056,7 +2063,7 @@ public class Launcher extends Activity {
         addSettingRow(spdCard, "Cloth physics",
             () -> "1".equals(getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_CLOTH_OFF, "1"))
                 ? "Off (Fastest)" : "On (Default)",
-            "Disables Havok cloth simulation (cloak, robes, banners) for higher CPU FPS without recompiling cache.",
+            "Disables UE4 cloth physics (p.ClothPhysics=0) for higher CPU FPS.",
             () -> showRadioDialog("Cloth physics",
                 new String[]{"Off (Fastest - no cloth sim)", "On (Default)"},
                 new String[]{"1", "0"},
@@ -2152,7 +2159,7 @@ public class Launcher extends Activity {
         LinearLayout fxPage = new LinearLayout(this);
         fxPage.setOrientation(LinearLayout.VERTICAL);
         TextView fxSub = uiText(22, CREAM_DIM);
-        fxSub.setText("REAL SEKIRO ENGINE SETTINGS  -  GOLD = ON / HIGH   CHARCOAL = OFF / LIGHTER");
+        fxSub.setText("UE4 ENGINE SETTINGS  -  GOLD = ON / HIGH   CHARCOAL = OFF / LIGHTER");
         LinearLayout.LayoutParams fxSubLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         fxSubLp.bottomMargin = u(16);
@@ -3469,82 +3476,45 @@ public class Launcher extends Activity {
     private void openPadEditor() {
         if (padEditorRoot != null) return;
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.argb(255, 8, 18, 12));
-        final boolean nativeLayout = !TOUCH_LAYOUT_CLASSIC.equals(
-                touchLayout(getSharedPreferences(PREFS, MODE_PRIVATE)));
-        final NativePadView nativeEditor = nativeLayout ? new NativePadView(this) : null;
-        final PadView classicEditor = nativeLayout ? null : new PadView(this, 1f);
-        if (nativeEditor != null) nativeEditor.setEditMode(true);
-        if (classicEditor != null) classicEditor.setEditMode(true);
-        View editorView = nativeLayout ? nativeEditor : classicEditor;
-        root.addView(editorView, new FrameLayout.LayoutParams(
+        root.setBackgroundColor(Color.argb(255, 14, 14, 18));
+        final TkaTouchView tkaEditor = new TkaTouchView(this);
+        tkaEditor.setEditMode(true);
+        root.addView(tkaEditor, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(6), dp(2), dp(6), dp(2));
-        bar.setBackgroundColor(Color.argb(220, 10, 24, 16));
-        // State tabs, in EDIT_* order (identical in both layouts).
-        int[] tabLabels = {R.string.pad_editor_tab_game, R.string.pad_editor_tab_aim,
-                R.string.pad_editor_tab_weapon, R.string.pad_editor_tab_nav};
-        Button[] tabs = new Button[tabLabels.length];
-        for (int i = 0; i < tabs.length; i++) {
-            final int tab = i;
-            Button b = padEditorButton(getString(tabLabels[i]));
-            stylePadEditorTab(b, i == PadView.EDIT_GAME);
-            b.setOnClickListener(v -> {
-                if (nativeEditor != null) nativeEditor.setEditTab(tab);
-                if (classicEditor != null) classicEditor.setEditTab(tab);
-                for (int j = 0; j < tabs.length; j++) stylePadEditorTab(tabs[j], j == tab);
-            });
-            tabs[i] = b;
-            bar.addView(b);
-        }
+        bar.setPadding(dp(8), dp(3), dp(8), dp(3));
+        bar.setBackgroundColor(Color.argb(225, 18, 18, 24));
         android.widget.SeekBar opacity = new android.widget.SeekBar(this);
         opacity.setMax(80); // 20..100%
-        opacity.setProgress(Math.round((nativeEditor != null
-                ? nativeEditor.getOpacity() : classicEditor.getOpacity()) * 100) - 20);
+        opacity.setProgress(Math.round(tkaEditor.getOpacity() * 100) - 20);
         opacity.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(android.widget.SeekBar sb, int v, boolean u) {
-                if (nativeEditor != null) nativeEditor.setOpacity((v + 20) / 100f);
-                if (classicEditor != null) classicEditor.setOpacity((v + 20) / 100f);
+                tkaEditor.setOpacity((v + 20) / 100f);
             }
             @Override public void onStartTrackingTouch(android.widget.SeekBar sb) { }
             @Override public void onStopTrackingTouch(android.widget.SeekBar sb) { }
         });
-        // The slider takes whatever width the buttons leave, so the
-        // bar fits the phone in English and in German alike.
         bar.addView(opacity, new LinearLayout.LayoutParams(0, dp(36), 1f));
-        // Native -/+ = global size; Classic -/+ = selected control.
-        Button smaller = padEditorButton("−");
-        smaller.setOnClickListener(v -> {
-            if (nativeEditor != null) nativeEditor.adjustScale(0.9f);
-            if (classicEditor != null) classicEditor.adjustSelectedSize(0.9f);
-        });
+        Button smaller = padEditorButton("-");
+        smaller.setOnClickListener(v -> tkaEditor.adjustSelectedSize(0.9f));
         bar.addView(smaller);
         Button bigger = padEditorButton("+");
-        bigger.setOnClickListener(v -> {
-            if (nativeEditor != null) nativeEditor.adjustScale(1.1f);
-            if (classicEditor != null) classicEditor.adjustSelectedSize(1.1f);
-        });
+        bigger.setOnClickListener(v -> tkaEditor.adjustSelectedSize(1.1f));
         bar.addView(bigger);
         Button reset = padEditorButton(getString(R.string.btn_pad_editor_reset));
         reset.setOnClickListener(v -> {
-            if (nativeEditor != null) nativeEditor.resetCustom();
-            if (classicEditor != null) classicEditor.resetCustom();
-            opacity.setProgress(80);
+            tkaEditor.resetCustom();
+            opacity.setProgress(65);
         });
         bar.addView(reset);
         Button cancel = padEditorButton("\u2190 " + getString(R.string.btn_pad_editor_cancel));
         bar.addView(cancel);
         Button done = padEditorButton(getString(R.string.btn_pad_editor_done));
         bar.addView(done);
-        // Hint under the bar, touch-transparent so controls under it
-        // still drag. The bar itself is one 40dp row at the very top
-        // (bottom 42dp): the default top controls of both layouts
-        // start well below it, so it never covers them.
         TextView hint = new TextView(this);
-        hint.setText(nativeLayout ? R.string.pad_editor_title_native : R.string.pad_editor_title);
+        hint.setText("Tap & drag any TKA button or stick - tap -/+ to resize - slider = opacity");
         hint.setTypeface(uiFont);
         hint.setTextColor(CREAM_DIM);
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
@@ -3556,7 +3526,7 @@ public class Launcher extends Activity {
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         hintLp.topMargin = dp(43);
         root.addView(hint, hintLp);
-        int barWidth = Math.min(dp(700), getResources().getDisplayMetrics().widthPixels - dp(12));
+        int barWidth = Math.min(dp(560), getResources().getDisplayMetrics().widthPixels - dp(12));
         FrameLayout.LayoutParams barLp = new FrameLayout.LayoutParams(
                 barWidth, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
@@ -3566,11 +3536,9 @@ public class Launcher extends Activity {
         content.addView(root, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         padEditorRoot = root;
-        // The launcher predictive-Back callback closes the editor first.
         cancel.setOnClickListener(v -> closePadEditor());
         done.setOnClickListener(v -> {
-            if (nativeEditor != null) nativeEditor.saveCustom();
-            if (classicEditor != null) classicEditor.saveCustom();
+            tkaEditor.saveCustom();
             closePadEditor();
             showStatus(R.string.pad_editor_saved);
         });
