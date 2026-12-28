@@ -891,6 +891,69 @@ int w64_load(const char *gamedir)
     return 0;
 }
 
+#ifdef __GNUC__
+extern uint64_t hp_native_present_count(void) __attribute__((weak));
+#endif
+
+static void *stall_watchdog(void *arg)
+{
+    (void)arg;
+    uint64_t last_p = 0;
+    int stall_s = 0, dumps = 0;
+    for (;;) {
+        sleep(5);
+#ifdef __GNUC__
+        uint64_t p = hp_native_present_count ? hp_native_present_count() : 0;
+#else
+        uint64_t p = 0;
+#endif
+        if (p != last_p) {
+            last_p = p;
+            stall_s = 0;
+            dumps = 0;
+            continue;
+        }
+        stall_s += 5;
+        if ((stall_s == 20 || stall_s == 40 || stall_s == 60) && dumps < 3) {
+            dumps++;
+            pthread_mutex_lock(&g_slot_mu);
+            w64_log_error("[stall] %ds stuck at presents=%llu (%d live threads)",
+                          stall_s, (unsigned long long)p, g_live_threads);
+            for (int i = 0; i < g_nthreads; i++) {
+                treg_t *t = &g_threads[i];
+                CPU *c = t->c;
+                if (!c) continue;
+                char buf[512];
+                size_t o = 0;
+                buf[0] = 0;
+                if (t->teb) {
+                    uint64_t base = rd64((uint64_t)(uintptr_t)t->teb + TEB_STACK_BASE);
+                    uint64_t lim  = rd64((uint64_t)(uintptr_t)t->teb + TEB_STACK_LIMIT);
+                    uint64_t rsp  = c->rsp;
+                    if (rsp >= lim && rsp + 8 <= base) {
+                        int n = 0;
+                        for (uint64_t sp = rsp; sp + 8 <= base && n < 8 && sp < rsp + 0x4000; sp += 8) {
+                            uint64_t v = rd64(sp);
+                            w64_module_t *m = w64_module_by_va(v);
+                            if (m && v > m->base + 0x1000) {
+                                o += (size_t)snprintf(buf + o, sizeof buf - o, " %llx", (unsigned long long)v);
+                                n++;
+                            }
+                        }
+                    }
+                }
+                int64_t sl = t->slot;
+                const char *nm = (sl >= 0 && sl < W64_SENT_SLOTS && g_slots[sl].name) ? g_slots[sl].name : "-";
+                w64_log_error("[stall] tid %#llx rip %#llx in %s rcx=%#llx rdx=%#llx |%s",
+                              (unsigned long long)t->tid, (unsigned long long)c->rip, nm,
+                              (unsigned long long)c->rcx, (unsigned long long)c->rdx, buf);
+            }
+            pthread_mutex_unlock(&g_slot_mu);
+        }
+    }
+    return NULL;
+}
+
 static void *watchdog(void *arg)
 {
     int secs = (int)(intptr_t)arg;
@@ -998,6 +1061,7 @@ int w64_run_entry(void)
 {
     if (getenv("W64_PROF")) { pthread_t th; pthread_create(&th, NULL, profiler, NULL); }
     if (getenv("W64_WATCH")) { pthread_t th; pthread_create(&th, NULL, watchdog, (void *)(intptr_t)atoi(getenv("W64_WATCH"))); }
+    else { pthread_t th; if (pthread_create(&th, NULL, stall_watchdog, NULL) == 0) pthread_detach(th); }
     CPU *c = calloc(1, sizeof(CPU));
     w64_thread_attach(c);
     if (w64_module_attach(&g_mods[0])) w64_fatal(c, "module initialisation failed");
