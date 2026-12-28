@@ -159,9 +159,9 @@ public class Launcher extends Activity {
     }
     static String touchLayout(SharedPreferences p) {
         try {
-            return TOUCH_LAYOUT_CLASSIC;
+            return TOUCH_LAYOUT_NATIVE;
         } catch (Exception e) {
-            return TOUCH_LAYOUT_CLASSIC; // wrong-typed pref: default, never crash
+            return TOUCH_LAYOUT_NATIVE; // wrong-typed pref: default, never crash
         }
     }
     static final String PREF_HUD = "hud_on";       // boolean, default on
@@ -1751,12 +1751,12 @@ public class Launcher extends Activity {
             menuStartY = u(54) + lh + u(46);
         } else {
             TextView homeTitle = uiText(88, GOLD);
-            homeTitle.setText("SEKIRO");
+            homeTitle.setText("THE KILLING ANTIDOTE");
             homeTitle.setLetterSpacing(0.10f);
             homeTitle.setShadowLayer(u(8), 0, u(4), Color.argb(210, 40, 24, 0));
             place(home, homeTitle, contentX, u(64), homeColW, u(120));
             TextView homeSub = uiText(30, CREAM_DIM);
-            homeSub.setText("SHADOWS DIE TWICE");
+            homeSub.setText("ANDROID ARM64");
             homeSub.setLetterSpacing(0.14f);
             place(home, homeSub, contentX + u(4), u(188), homeColW, u(48));
             menuStartY = u(276);
@@ -1765,10 +1765,21 @@ public class Launcher extends Activity {
         play = new RowButton(RowButton.MENU);
         play.setOnClickListener(v -> {
             if (importer != null) return;
-            if (GameImporter.installed(gameDir(this))) startGame();
-            else {
-                showScreen(SCREEN_OPTIONS);
-                showStatus(R.string.launcher_import_first);
+            if (!hasAllFilesAccess() && Build.VERSION.SDK_INT >= 30) {
+                try {
+                    Intent perm = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            Uri.parse("package:" + getPackageName()));
+                    startActivity(perm);
+                } catch (Exception ignored) { }
+                showStatus("Grant All Files Access first, then tap PLAY again.");
+                return;
+            }
+            File gd = gameDir(this);
+            if (GameImporter.installed(gd)) {
+                startGame();
+            } else {
+                showStatus("Select your The Killing Antidote PC folder first.");
+                pickFolder();
             }
         });
         String[] homeNames = {"PLAY", "PERFORMANCE", "CONTROLS", "MODS", "STORAGE", "EXIT", "EXPORT LOG"};
@@ -3838,22 +3849,24 @@ public class Launcher extends Activity {
         }
         if (req != PICK_FOLDER || res != RESULT_OK || data == null || data.getData() == null) return;
         Uri tree = data.getData();
+        File picked = GameImporter.resolveTreeUriToPath(tree);
+        if (picked != null) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString(PREF_CUSTOM_GAME_DIR, picked.getAbsolutePath()).apply();
+        }
         if (!hasAllFilesAccess() && Build.VERSION.SDK_INT >= 30) {
             try {
                 Intent perm = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                         Uri.parse("package:" + getPackageName()));
                 startActivity(perm);
             } catch (Exception ignored) { }
-            showStatus("Grant All Files Access so the game can run directly in-place without copying.");
+            showStatus("Folder saved. Grant All Files Access, then tap PLAY.");
             return;
         }
-        File picked = GameImporter.resolveTreeUriToPath(tree);
         if (picked == null || !picked.isDirectory()) {
-            showStatus("Could not resolve folder path. Place game in /storage/emulated/0/TheKillingAntidote/Game/");
+            showStatus("Could not resolve folder path. Place game in /storage/emulated/0/Download/The Killing Antidote");
             return;
         }
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putString(PREF_CUSTOM_GAME_DIR, picked.getAbsolutePath()).apply();
         ensureExternalRoot();
         refresh();
         if (GameImporter.installed(picked)) {

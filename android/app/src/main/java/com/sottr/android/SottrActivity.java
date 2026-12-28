@@ -626,16 +626,9 @@ public class SottrActivity extends SDLActivity {
         padPopup = (in != null && in.hasExtra("pad_popup")) ? in.getBooleanExtra("pad_popup", true)
                 : prefs.getBoolean(Launcher.PREF_PAD_POPUP, true);
         if (mLayout != null) {
-            View touchView;
-            if (Launcher.TOUCH_LAYOUT_CLASSIC.equals(touchLayout)) {
-                PadView classic = new PadView(this, 1f);
-                padView = classic;
-                touchView = classic;
-            } else {
-                TkaTouchView tkaPad = new TkaTouchView(this);
-                padView = tkaPad;
-                touchView = tkaPad;
-            }
+            TkaTouchView tkaPad = new TkaTouchView(this);
+            padView = tkaPad;
+            View touchView = tkaPad;
             touchLog("[touch] " + NativePadView.MARKER + " layout=" + touchLayout
                     + " state=" + padView.stateName());
             mLayout.addView(touchView,

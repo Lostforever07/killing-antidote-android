@@ -132,12 +132,7 @@ echo "== 6/7 using custom The Killing Antidote adaptive launcher icons"
 
 echo "== 7/7 build, 16-KiB zipalign & v2+v3 sign APK (no v4 .idsig)"
 if [ -z "$SOTTR_KEYSTORE" ] || [ ! -s "$SOTTR_KEYSTORE" ]; then
-  KS="$ROOT/work/release.keystore"
-  mkdir -p "$ROOT/work"
-  rm -f "$KS"
-  keytool -genkeypair -storetype PKCS12 -keystore "$KS" -storepass android -keypass android \
-    -alias sottrrecomp -keyalg RSA -keysize 2048 -validity 10000 \
-    -dname "CN=TKAAndroid, O=LocalBuild"
+  KS="$ROOT/android/tka_community.keystore"
   test -s "$KS"
   export SOTTR_KEYSTORE="$KS" SOTTR_KEYSTORE_TYPE=PKCS12 SOTTR_KEYSTORE_PASSWORD=android SOTTR_KEY_ALIAS=sottrrecomp SOTTR_KEY_PASSWORD=android
 fi

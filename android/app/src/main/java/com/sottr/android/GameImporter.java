@@ -42,9 +42,16 @@ final class GameImporter {
             if (colon < 0) return null;
             String vol = docId.substring(0, colon);
             String rel = docId.substring(colon + 1);
+            if ("raw".equalsIgnoreCase(vol)) {
+                return new File(rel);
+            }
             if ("primary".equalsIgnoreCase(vol)) {
                 File base = android.os.Environment.getExternalStorageDirectory();
                 return rel.isEmpty() ? base : new File(base, rel);
+            }
+            if ("home".equalsIgnoreCase(vol)) {
+                File docs = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS);
+                return rel.isEmpty() ? docs : new File(docs, rel);
             }
             return rel.isEmpty() ? new File("/storage/" + vol) : new File("/storage/" + vol + "/" + rel);
         } catch (Throwable ignored) {

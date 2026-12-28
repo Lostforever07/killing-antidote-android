@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Sekiro: Shadows Die Twice</string>
+    <string name="app_name">The Killing Antidote</string>
     <string name="subtitle_lazy">Clean-Room AOT auf dem Gerät für Android (v%1$s)</string>
     <string name="subtitle_aot">ARM64 AOT auf dem Gerät für Android (v%1$s)</string>
     <string name="btn_play">Spielen</string>
@@ -116,7 +116,7 @@
     <string name="status_source_internal">Interner Speicher</string>
     <string name="status_source_sdcard">SD-Karte</string>
     <string name="status_source_hub">OBB</string>
-    <string name="status_no_data">Noch keine Spieldaten. Bitte deine PC-Version von Sekiro: Shadows Die Twice importieren oder per USB/SD-Karte kopieren.</string>
+    <string name="status_no_data">Noch keine Spieldaten. Bitte deine PC-Version von The Killing Antidote importieren oder per USB/SD-Karte kopieren.</string>
     <string name="status_jit_cache_cleared">AOT-Cache geleert. Nächster Start kompiliert neu (Spielstände bleiben).</string>
     <string name="status_jit_cache_empty">leer</string>
     <string name="status_log_copied">Diagnose-Header + Runtime-Log in die Zwischenablage kopiert (%1$d KB).</string>
@@ -128,8 +128,8 @@
     <string name="status_pack_unreadable_err">Datenpaket nicht lesbar: %1$s</string>
     <string name="progress_extracting">Entpacke Datenpaket: %1$s … %2$.2f / %3$.2f GB%4$s</string>
     <string name="progress_copying">Kopiere %1$s … %2$.2f / %3$.2f GB%4$s</string>
-    <string name="help_text">Benötigt wird deine eigene PC-Installation von Sekiro: Shadows Die Twice (mit sekiro.exe und .bdt-Datenarchiven; ca. 15 GB).\n\nImport-Ziel (%1$s, %2$.1f GB frei):\n%3$s\n\nDer Import kopiert das Spiel in den oben genannten App-Speicher und prüft jede kopierte Datei. Nach \'Import fertig\' / \'Bereit zum Spielen\' kannst du den Original-Ordner außerhalb des App-Speichers löschen, um Platz freizugeben - das Spiel läuft aus der importierten Kopie, lösche diese Kopie also nicht. Eine hier gewählte ZIP wird nach erfolgreichem Entpacken automatisch entfernt.\n\nAlternativ kannst du den PC-Ordner direkt per USB/SD-Karte in das genannte Verzeichnis oder in den OBB-Ordner kopieren:\n%4$s\nDiese direkte Kopie ist selbst die Spieldaten - nicht löschen.\n\nPrivate Spielstände (App-Speicher):\n%5$s\n\nKonfig-Overlay und AOT-Cache:\n%6$s\n\nDeinstallation löscht die importierten Spieldaten, Konfig-/AOT-Cache und private Spielstände; In-Place-Updates behalten sie.</string>
-    <string name="imp_missing_files">In diesem Ordner fehlen sekiro.exe und .bdt-Datenarchive. Wähle deinen Sekiro: Shadows Die Twice-PC-Ordner.</string>
+    <string name="help_text">Benötigt wird deine eigene PC-Installation von The Killing Antidote (mit TheKillingAntidote-Win64-Shipping.exe und .pak-Dateienn; ca. 15 GB).\n\nImport-Ziel (%1$s, %2$.1f GB frei):\n%3$s\n\nDer Import kopiert das Spiel in den oben genannten App-Speicher und prüft jede kopierte Datei. Nach \'Import fertig\' / \'Bereit zum Spielen\' kannst du den Original-Ordner außerhalb des App-Speichers löschen, um Platz freizugeben - das Spiel läuft aus der importierten Kopie, lösche diese Kopie also nicht. Eine hier gewählte ZIP wird nach erfolgreichem Entpacken automatisch entfernt.\n\nAlternativ kannst du den PC-Ordner direkt per USB/SD-Karte in das genannte Verzeichnis oder in den OBB-Ordner kopieren:\n%4$s\nDiese direkte Kopie ist selbst die Spieldaten - nicht löschen.\n\nPrivate Spielstände (App-Speicher):\n%5$s\n\nKonfig-Overlay und AOT-Cache:\n%6$s\n\nDeinstallation löscht die importierten Spieldaten, Konfig-/AOT-Cache und private Spielstände; In-Place-Updates behalten sie.</string>
+    <string name="imp_missing_files">In diesem Ordner fehlen TheKillingAntidote-Win64-Shipping.exe und .pak-Dateien. Wähle deinen The Killing Antidote-PC-Ordner.</string>
     <string name="imp_low_space">Zu wenig freier Speicher: %1$.1f GB nötig, %2$.1f GB frei.</string>
     <string name="imp_low_space_extract">Zu wenig freier Speicher zum Entpacken: %1$.1f GB nötig, %2$.1f GB frei.</string>
     <string name="imp_cancelled">Import abgebrochen.</string>
@@ -138,7 +138,7 @@
     <string name="imp_failed">Import fehlgeschlagen: %1$s</string>
     <string name="imp_extract_failed">Entpacken fehlgeschlagen: %1$s</string>
     <string name="imp_pack_no_exe">Das Datenpaket enthält kein sekiro.exe und keine .bdt-Datenarchive.</string>
-    <string name="imp_pack_incomplete">Das Datenpaket ist unvollständig (sekiro.exe oder .bdt-Datenarchive fehlen).</string>
+    <string name="imp_pack_incomplete">Das Datenpaket ist unvollständig (TheKillingAntidote-Win64-Shipping.exe oder .pak-Dateien fehlen).</string>
     <string name="imp_pack_done_removed">Datenpaket entpackt: %1$.2f GB. Die Quell-ZIP wurde entfernt.</string>
     <string name="imp_pack_done_kept">Datenpaket entpackt: %1$.2f GB. Die Quell-ZIP konnte nicht automatisch entfernt werden - du kannst sie selbst löschen.</string>
     <string name="imp_verify_failed">Import-Prüfung für %1$s fehlgeschlagen - die kopierten Daten sind unvollständig. Behalte deine Originalkopie und importiere erneut.</string>
@@ -152,7 +152,7 @@
     <string name="imp_zip_bad_method">Nicht unterstützte ZIP-Kompression (%1$d) für %2$s</string>
     <string name="imp_write_failed">kann nicht schreiben: %1$s</string>
     <string name="enter_yes">⏎ ENTER / JA</string>
-    <string name="boot_jit_title">Starte Sekiro: Shadows Die Twice…</string>
+    <string name="boot_jit_title">Starte The Killing Antidote…</string>
     <string name="boot_jit_init">Lade Spiel - erster Start kompiliert AOT und kann Minuten dauern…</string>
     <string name="boot_jit_cached">%1$d Cache-Funktionen geladen - starte Vulkan…</string>
     <string name="boot_jit_compiling">AOT-Kompilierung: %1$d neu (%2$d im Cache) - bitte warten…</string>
@@ -169,7 +169,7 @@
     <string name="sec_about">Über</string>
     <string name="ready_to_launch">Startbereit</string>
     <string name="not_ready">Spieldaten noch nicht importiert</string>
-    <string name="about_text">Sekiro: Shadows Die Twice für Android (v%1$s)\n\nInoffizieller nativer ARM64-Port: Dein PC-Spielcode wird auf dem Gerät vorkompiliert (AOT), Direct3D 11 wird nach Vulkan übersetzt. Kein Emulator, kein Wine.\n\nDu brauchst deine eigene, legal erworbene PC-Version des Spiels (sekiro.exe + .bdt-Archive, ca. 15 GB) - importiere sie hier unter Optionen.</string>
+    <string name="about_text">The Killing Antidote für Android (v%1$s)\n\nInoffizieller nativer ARM64-Port: Dein PC-Spielcode wird auf dem Gerät vorkompiliert (AOT), Direct3D 11 wird nach Vulkan übersetzt. Kein Emulator, kein Wine.\n\nDu brauchst deine eigene, legal erworbene PC-Version des Spiels (TheKillingAntidote-Win64-Shipping.exe + .pak-Dateien) - importiere sie hier unter Optionen.</string>
     <string name="btn_repo">GitHub-Repository: github.com/Rinto02/shadow-of-the-tomb-raider-android</string>
     <string name="cat_graphics_controls">🖥  Grafik &amp; Steuerung</string>
     <string name="cat_exit">⎋  Beenden</string>
@@ -177,7 +177,7 @@
     <string name="unofficial_port">INOFFIZIELLER ANDROID-PORT</string>
     <string name="unofficial_port_sub">🤖 v%1$s (Vulkan)</string>
     <string name="title_shadow_of_the">SHADOW OF THE</string>
-    <string name="title_tomb_raider">SEKIRO</string>
+    <string name="title_tomb_raider">THE KILLING ANTIDOTE</string>
     <string name="tap_to_start">▶  Tippen zum Starten / Spiel starten  »</string>
     <string name="build_info">Build: v%1$s-unofficial-release\nGrafik-API: Vulkan · D3D11 via DXVK 2.7.1 (jeder Treiber, Testzweig; kein DXVK-Native-Fallback)\nCommunity-Port · Nicht mit FromSoftware oder Activision verbunden</string>
     <string name="top_vulkan_chip">VULKAN 1.3 | %1$s | %2$d FPS LIMIT</string>
