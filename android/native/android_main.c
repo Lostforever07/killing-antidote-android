@@ -604,8 +604,16 @@ JNIEXPORT void JNICALL Java_com_sottr_android_SottrActivity_nativeTap(JNIEnv *en
 JNIEXPORT void JNICALL Java_com_sottr_android_SottrActivity_nativeLook(JNIEnv *env, jclass cls, jfloat dx, jfloat dy)
 {
     (void)env; (void)cls;
-    int mx = (int)(dx * (float)(g_sw > 0 ? g_sw : 1280) * 1.85f);
-    int my = (int)(dy * (float)(g_sh > 0 ? g_sh : 720) * 1.85f);
+    /* Sub-pixel accumulator for 1:1 OpenMW / idTech4A++ / Feral style touch camera:
+     * never drops fine slow thumb movements at 120Hz touch sampling. */
+    static float acc_x = 0.0f, acc_y = 0.0f;
+    if (dx == 0.0f && dy == 0.0f) { acc_x = 0.0f; acc_y = 0.0f; return; }
+    acc_x += dx * (float)(g_sw > 0 ? g_sw : 1280) * 1.85f;
+    acc_y += dy * (float)(g_sh > 0 ? g_sh : 720) * 1.85f;
+    int mx = (int)acc_x;
+    int my = (int)acc_y;
+    acc_x -= (float)mx;
+    acc_y -= (float)my;
     if (mx || my) w64_user32_raw_mouse(mx, my, 0, 0);
 }
 
@@ -759,7 +767,9 @@ JNIEXPORT void JNICALL Java_com_sottr_android_SottrActivity_nativeTouchLog(JNIEn
 JNIEXPORT void JNICALL Java_com_sottr_android_SottrActivity_nativeKey(JNIEnv *env, jclass cls, jint vk, jboolean down)
 {
     (void)env; (void)cls;
-    w64_log("[input] nativeKey vk=%#x down=%d", vk, down ? 1 : 0);
+    if (vk != 'W' && vk != 'A' && vk != 'S' && vk != 'D') {
+        w64_log("[input] nativeKey vk=%#x down=%d", vk, down ? 1 : 0);
+    }
     if (vk) w64_user32_key((int)vk, down ? 1 : 0);
 }
 

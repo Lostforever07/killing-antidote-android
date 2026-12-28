@@ -1061,7 +1061,7 @@ public class Launcher extends Activity {
         }
 
         private float drawValuePill(Canvas cv, float w, float h, boolean on) {
-            Paint tp = uiPaint(27, Color.rgb(255, 232, 190));
+            Paint tp = uiPaint(27, Color.rgb(245, 247, 250));
             String text = adjuster != null ? "‹  " + value + "  ›" : value;
             float pillW = Math.min(w * 0.38f, Math.max(u(190), tp.measureText(text) + u(44)));
             float pillH = Math.min(h - u(22), u(58));
@@ -1069,8 +1069,8 @@ public class Launcher extends Activity {
             Path pill = chamferPath(x, y, pillW, pillH, u(16));
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             p.setShader(new LinearGradient(0, y, 0, y + pillH,
-                    new int[]{Color.argb(245, 176, 104, 28), Color.argb(245, 112, 62, 14),
-                            Color.argb(245, 70, 38, 8)},
+                    new int[]{Color.argb(225, 58, 62, 70), Color.argb(225, 38, 41, 48),
+                            Color.argb(225, 26, 28, 34)},
                     new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
             cv.drawPath(pill, p);
             p.setShader(null);
@@ -1349,7 +1349,7 @@ public class Launcher extends Activity {
         TextView t = uiText(units, color);
         t.setPadding(u(26), u(18), u(26), u(18));
         t.setLineSpacing(0, 1.12f);
-        t.setBackground(rounded(Color.argb(190, 7, 22, 28), Color.argb(130, 130, 210, 205), 10));
+        t.setBackground(rounded(Color.argb(132, 12, 14, 18), Color.argb(58, 255, 255, 255), 12));
         return t;
     }
 
@@ -2328,6 +2328,9 @@ public class Launcher extends Activity {
         android.widget.SeekBar sensBar = new android.widget.SeekBar(this);
         sensBar.setMax(55); // 25% to 300% in 5% steps
         sensBar.setProgress(Math.max(0, Math.min(55, (curSens - 25) / 5)));
+        sensBar.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.rgb(238, 241, 246)));
+        sensBar.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+        sensBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.argb(90, 255, 255, 255)));
         sensBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(android.widget.SeekBar bar, int prog, boolean fromUser) {
                 int pct = 25 + prog * 5;
@@ -2948,41 +2951,143 @@ public class Launcher extends Activity {
     }
 
     private void showDriverDialog() {
-        SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        final SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
         java.util.List<VulkanDriverManager.CustomDriver> list = VulkanDriverManager.list(this);
         java.util.List<String> labels = new java.util.ArrayList<>();
         java.util.List<String> vals = new java.util.ArrayList<>();
-        labels.add("System (phone Vulkan driver)"); vals.add("system");
+        labels.add("System (Phone Vulkan Driver)"); vals.add("system");
         for (VulkanDriverManager.CustomDriver d : list) {
             labels.add(d.name);
             vals.add("custom:" + d.id);
         }
-        labels.add("+ Install custom driver (.zip)..."); vals.add("__install__");
-        VulkanDriverManager.CustomDriver sel = VulkanDriverManager.findSelected(this, p);
-        if (sel != null) {
-            labels.add("- Remove selected (" + sel.name + ")"); vals.add("__remove__");
-        }
         String cur = p.getString(VulkanDriverManager.PREF_DRIVER_MODE, "system");
         if ("auto".equals(cur)) cur = "system";
-        showRadioDialog("GPU driver (applies on next launch)",
-            labels.toArray(new String[0]), vals.toArray(new String[0]), cur,
-            val -> {
-                if ("__install__".equals(val)) {
-                    pickDriver();
-                } else if ("__remove__".equals(val)) {
-                    VulkanDriverManager.CustomDriver cd = VulkanDriverManager.findSelected(this, p);
-                    if (cd != null) {
-                        VulkanDriverManager.remove(this, cd.id);
-                        p.edit().putString(VulkanDriverManager.PREF_DRIVER_MODE, "system").apply();
-                        updateSettingButtons();
-                        refreshUiRows();
-                    }
-                } else {
-                    p.edit().putString(VulkanDriverManager.PREF_DRIVER_MODE, val).apply();
-                    updateSettingButtons();
-                    refreshUiRows();
-                }
+        final VulkanDriverManager.CustomDriver sel = VulkanDriverManager.findSelected(this, p);
+
+        final android.app.AlertDialog[] holder = new android.app.AlertDialog[1];
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(u(34), u(26), u(34), u(20));
+        box.setBackground(rounded(Color.argb(232, 14, 16, 20), Color.argb(95, 255, 255, 255), 18));
+
+        TextView tvH = uiText(32, Color.WHITE);
+        tvH.setTypeface(uiFont, android.graphics.Typeface.BOLD);
+        tvH.setText("GPU Driver");
+        box.addView(tvH);
+
+        TextView tvSub = uiText(21, Color.rgb(168, 174, 184));
+        tvSub.setText("Applies on next launch");
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subLp.topMargin = u(4);
+        subLp.bottomMargin = u(16);
+        box.addView(tvSub, subLp);
+
+        ScrollView sv = new ScrollView(this);
+        LinearLayout listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < labels.size(); i++) {
+            final String v = vals.get(i);
+            final boolean isSel = v.equals(cur);
+            Button row = new Button(this);
+            row.setAllCaps(false);
+            row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            row.setTypeface(uiFont, isSel ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            row.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(24));
+            row.setPadding(u(22), u(14), u(22), u(14));
+            row.setMinHeight(0);
+            row.setMinimumHeight(0);
+            row.setText((isSel ? "(o)  " : "( )  ") + labels.get(i));
+            row.setTextColor(isSel ? Color.WHITE : Color.rgb(205, 210, 218));
+            row.setBackground(rounded(
+                    isSel ? Color.argb(210, 56, 60, 70) : Color.argb(115, 22, 24, 30),
+                    isSel ? Color.argb(220, 255, 255, 255) : Color.argb(45, 255, 255, 255), 12));
+            row.setOnClickListener(view -> {
+                p.edit().putString(VulkanDriverManager.PREF_DRIVER_MODE, v).apply();
+                updateSettingButtons();
+                refreshUiRows();
+                if (holder[0] != null) holder[0].dismiss();
             });
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = u(10);
+            listBox.addView(row, rlp);
+        }
+        sv.addView(listBox);
+        LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                labels.size() > 5 ? u(380) : ViewGroup.LayoutParams.WRAP_CONTENT);
+        box.addView(sv, svLp);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+
+        Button importBtn = new Button(this);
+        importBtn.setText("+ Import (.zip)");
+        importBtn.setAllCaps(false);
+        importBtn.setTypeface(uiFont, android.graphics.Typeface.BOLD);
+        importBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(23));
+        importBtn.setPadding(u(22), u(10), u(22), u(10));
+        importBtn.setMinHeight(0);
+        importBtn.setMinimumHeight(0);
+        importBtn.setTextColor(Color.WHITE);
+        importBtn.setBackground(rounded(Color.argb(190, 44, 48, 56), Color.argb(140, 255, 255, 255), 10));
+        importBtn.setOnClickListener(view -> {
+            if (holder[0] != null) holder[0].dismiss();
+            pickDriver();
+        });
+        actions.addView(importBtn);
+
+        if (sel != null) {
+            Button remBtn = new Button(this);
+            remBtn.setText("Remove");
+            remBtn.setAllCaps(false);
+            remBtn.setTypeface(uiFont, android.graphics.Typeface.BOLD);
+            remBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(23));
+            remBtn.setPadding(u(20), u(10), u(20), u(10));
+            remBtn.setMinHeight(0);
+            remBtn.setMinimumHeight(0);
+            remBtn.setTextColor(Color.rgb(255, 130, 130));
+            remBtn.setBackground(rounded(Color.argb(150, 54, 24, 26), Color.argb(130, 255, 130, 130), 10));
+            remBtn.setOnClickListener(view -> {
+                VulkanDriverManager.remove(this, sel.id);
+                p.edit().putString(VulkanDriverManager.PREF_DRIVER_MODE, "system").apply();
+                updateSettingButtons();
+                refreshUiRows();
+                if (holder[0] != null) holder[0].dismiss();
+            });
+            LinearLayout.LayoutParams rml = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rml.leftMargin = u(12);
+            actions.addView(remBtn, rml);
+        }
+
+        View spacer = new View(this);
+        actions.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        Button closeBtn = new Button(this);
+        closeBtn.setText("Close");
+        closeBtn.setAllCaps(false);
+        closeBtn.setTypeface(uiFont, android.graphics.Typeface.BOLD);
+        closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(23));
+        closeBtn.setPadding(u(20), u(10), u(20), u(10));
+        closeBtn.setMinHeight(0);
+        closeBtn.setMinimumHeight(0);
+        closeBtn.setTextColor(Color.rgb(200, 206, 214));
+        closeBtn.setBackgroundColor(Color.TRANSPARENT);
+        closeBtn.setOnClickListener(view -> { if (holder[0] != null) holder[0].dismiss(); });
+        actions.addView(closeBtn);
+
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        alp.topMargin = u(14);
+        box.addView(actions, alp);
+
+        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this).setView(box).create();
+        holder[0] = dlg;
+        if (dlg.getWindow() != null) dlg.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        dlg.show();
     }
 
     private void showCustomGraphicsDialog(Runnable onSaved) {
@@ -3039,10 +3144,10 @@ public class Launcher extends Activity {
                 if (b == null) continue;
                 boolean isOn = vals[k] != 0;
                 b.setText(names[k] + ": " + (isOn ? "ON" : "OFF"));
-                b.setTextColor(isOn ? Color.rgb(24, 18, 8) : Color.rgb(190, 196, 204));
+                b.setTextColor(isOn ? Color.rgb(16, 18, 22) : Color.rgb(196, 202, 210));
                 b.setBackground(rounded(
-                        isOn ? Color.rgb(230, 198, 122) : Color.argb(220, 28, 36, 34),
-                        isOn ? Color.rgb(255, 226, 148) : Color.argb(110, 120, 134, 130), 10));
+                        isOn ? Color.rgb(236, 240, 246) : Color.argb(180, 24, 26, 32),
+                        isOn ? Color.WHITE : Color.argb(70, 255, 255, 255), 10));
             }
         };
 
@@ -3079,7 +3184,7 @@ public class Launcher extends Activity {
         allOff.setText("All OFF");
         allOff.setAllCaps(false);
         allOff.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(24));
-        allOff.setTextColor(Color.rgb(230, 198, 122));
+        allOff.setTextColor(Color.rgb(220, 224, 232));
         allOff.setBackgroundColor(Color.TRANSPARENT);
         allOff.setOnClickListener(v -> {
             for (int i = 0; i < 13; i++) vals[i] = 0;
@@ -3110,7 +3215,7 @@ public class Launcher extends Activity {
         ok.setAllCaps(true);
         ok.setTypeface(uiFont, android.graphics.Typeface.BOLD);
         ok.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(26));
-        ok.setTextColor(Color.rgb(230, 198, 122));
+        ok.setTextColor(Color.WHITE);
         ok.setBackgroundColor(Color.TRANSPARENT);
         ok.setOnClickListener(v -> {
             StringBuilder sbStr = new StringBuilder();
@@ -3150,15 +3255,15 @@ public class Launcher extends Activity {
         backPill.setMinimumWidth(0);
         backPill.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(22));
         backPill.setPadding(u(22), u(12), u(22), u(12));
-        backPill.setTextColor(Color.rgb(245, 240, 232));
-        backPill.setBackground(rounded(Color.argb(215, 32, 34, 46), Color.argb(120, 212, 162, 74), 10));
+        backPill.setTextColor(Color.rgb(242, 245, 250));
+        backPill.setBackground(rounded(Color.argb(175, 20, 22, 28), Color.argb(95, 255, 255, 255), 10));
         backPill.setOnClickListener(v -> showScreen(SCREEN_HOME));
         place(f, backPill, contentX, u(50), u(156), u(68));
 
-        TextView h = uiText(46, GOLD);
+        TextView h = uiText(46, Color.WHITE);
         h.setText(titleText);
         h.setLetterSpacing(0.08f);
-        h.setShadowLayer(u(6), 0, u(3), Color.argb(200, 30, 16, 0));
+        h.setShadowLayer(u(6), 0, u(3), Color.argb(180, 0, 0, 0));
         place(f, h, contentX + u(176), u(48), u(540), u(78));
 
         LinearLayout tabs = new LinearLayout(this);
@@ -3180,10 +3285,10 @@ public class Launcher extends Activity {
             tb.setMinimumWidth(0);
             tb.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(24));
             tb.setPadding(u(28), u(14), u(28), u(14));
-            tb.setTextColor(cur ? Color.rgb(230, 198, 122) : Color.rgb(166, 179, 172));
+            tb.setTextColor(cur ? Color.WHITE : Color.rgb(172, 176, 184));
             tb.setBackground(rounded(
-                    cur ? Color.argb(235, 26, 40, 36) : Color.argb(170, 14, 22, 20),
-                    cur ? Color.rgb(230, 198, 122) : Color.argb(55, 166, 179, 172), 12));
+                    cur ? Color.argb(210, 48, 52, 60) : Color.argb(130, 14, 16, 20),
+                    cur ? Color.argb(220, 255, 255, 255) : Color.argb(50, 255, 255, 255), 12));
             tb.setOnClickListener(v -> showScreen(target));
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -3201,8 +3306,8 @@ public class Launcher extends Activity {
         playFab.setMinimumWidth(0);
         playFab.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(25));
         playFab.setPadding(u(32), u(14), u(32), u(14));
-        playFab.setTextColor(Color.rgb(15, 22, 19));
-        playFab.setBackground(rounded(Color.rgb(230, 198, 122), Color.rgb(245, 222, 162), 28));
+        playFab.setTextColor(Color.rgb(16, 18, 22));
+        playFab.setBackground(rounded(Color.rgb(242, 245, 248), Color.WHITE, 28));
         playFab.setOnClickListener(v -> {
             if (importer != null) return;
             if (GameImporter.installed(gameDir(this))) startGame();

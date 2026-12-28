@@ -26,11 +26,13 @@ import java.util.Map;
  * with compact color-coded Xbox button badges (A, B, X, Y, LT, RT, RB, LS, RS,
  * START, BACK, etc.) for clear menu and gameplay navigation.
  *
- * Pure native XInput (nativeSetPad):
- * - Left stick sends ONLY XInput Left Stick (lx, ly) so menus step 1 item at a time
- *   without double-skipping and 3D gameplay never triggers weapon wheel / flashlight.
- * - Right-side touch drag (and AIM/FIRE drag-look) drives XInput Right Stick (rx, ry)
- *   with deadzone-compensated velocity so walking + rotating camera work simultaneously.
+ * OpenMW / idTech4A++ / Feral Interactive style hybrid PC+Gamepad input:
+ * - Right-side touch drag (and AIM/FIRE drag-look) drives 1:1 Raw Mouse (nativeLook)
+ *   with a native sub-pixel accumulator (zero shake, zero deadzone, instant stop).
+ * - In 3D gameplay (cursor hidden), Left stick drives immediate-release W/A/S/D so
+ *   walking + Raw Mouse camera rotation work 100% simultaneously without UE4 lockout.
+ * - In menus (cursor shown), Left stick switches to pure XInput Left Stick (lx, ly)
+ *   so menus step cleanly 1 item at a time.
  */
 final class TkaTouchView extends View implements TouchOverlay {
     static final String PREF_TKA_LAYOUT = "tka_hud_layout_v1";
@@ -54,12 +56,14 @@ final class TkaTouchView extends View implements TouchOverlay {
     private static final int LT         = 1 << 16;
     private static final int RT         = 1 << 17;
 
-    // PUBG / CODM / Blood Strike style touch-drag -> XInput Right Stick tuning
-    // High base speed + live camera_sens_pct multiplier + precision curve + flick boost
-    private static final float LOOK_VEL_X = 3.20f;
-    private static final float LOOK_VEL_Y = 2.40f;
-    private static final float RS_DEADZONE_FLOOR = 0.28f;
-    private static final long  LOOK_IDLE_STOP_MS = 24L;
+    // 1:1 OpenMW / idTech4A++ / Feral style Raw Mouse touch-look tuning
+    private static final int VK_W = 0x57;
+    private static final int VK_A = 0x41;
+    private static final int VK_S = 0x53;
+    private static final int VK_D = 0x44;
+    private static final float WASD_DEADZONE = 0.24f;
+    private static final float LOOK_BASE_X = 1.35f;
+    private static final float LOOK_BASE_Y = 1.10f;
     private float cameraSens = 1.0f;
 
     private static final class Btn {
@@ -97,14 +101,12 @@ final class TkaTouchView extends View implements TouchOverlay {
     private float stickCx, stickCy, stickR;
     private float thumbX, thumbY;
     private int stickPtr = -1;
-    private float lx, ly; // XInput left stick [-1..1], +ly = up
-    private float rx, ry; // XInput right stick [-1..1], +ry = up
-    private long lastLookMoveMs;
+    private float lx, ly; // XInput left stick [-1..1], +ly = up (menu mode)
+    private boolean wasdW, wasdA, wasdS, wasdD; // Gameplay WASD movement state
 
     // Active pointer tracking
     private final Map<Integer, Btn> ptrBtn = new HashMap<>();
     private final Map<Integer, float[]> ptrLook = new HashMap<>(); // [prevX, prevY]
-    private final Map<Integer, Long> ptrLookTime = new HashMap<>();
     private final Map<Integer, float[]> ptrTap = new HashMap<>();  // [startX, startY, movedFlag]
     private final Map<Integer, Long> ptrTapTime = new HashMap<>();
     private boolean hiddenForGamepad;
@@ -128,20 +130,6 @@ final class TkaTouchView extends View implements TouchOverlay {
     private final Paint badgeTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint selectPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF tmpRect = new RectF();
-
-    private final Runnable stopLookRunnable = new Runnable() {
-        @Override public void run() {
-            if (rx == 0f && ry == 0f) return;
-            long elapsed = SystemClock.uptimeMillis() - lastLookMoveMs;
-            if (elapsed >= LOOK_IDLE_STOP_MS || ptrLook.isEmpty()) {
-                rx = 0f;
-                ry = 0f;
-                publishPad();
-            } else {
-                postDelayed(this, Math.max(8L, LOOK_IDLE_STOP_MS - elapsed));
-            }
-        }
-    };
 
     TkaTouchView(Context ctx) {
         super(ctx);
@@ -442,10 +430,8 @@ final class TkaTouchView extends View implements TouchOverlay {
         int rt = (held & RT) != 0 ? 255 : 0;
         int ilx = (int) (Math.max(-1f, Math.min(1f, lx)) * 32767f);
         int ily = (int) (Math.max(-1f, Math.min(1f, ly)) * 32767f);
-        int irx = (int) (Math.max(-1f, Math.min(1f, rx)) * 32767f);
-        int iry = (int) (Math.max(-1f, Math.min(1f, ry)) * 32767f);
         try {
-            SottrActivity.nativeSetPad(held & 0xFFFF, lt, rt, ilx, ily, irx, iry);
+            SottrActivity.nativeSetPad(held & 0xFFFF, lt, rt, ilx, ily, 0, 0);
         } catch (Throwable ignored) { }
     }
 
@@ -459,33 +445,34 @@ final class TkaTouchView extends View implements TouchOverlay {
         }
     }
 
-    private static float shapeLookCurve(float v) {
-        float av = Math.abs(v);
-        if (av < 0.012f) return 0f;
-        // Gentle sub-linear micro-aim precision + fast-flick boost (PUBG/CODM feel)
-        float curved = av <= 0.45f
-                ? (float) Math.pow(av / 0.45f, 1.15f) * 0.55f
-                : 0.55f + Math.min(1f, (av - 0.45f) / 0.55f) * 0.45f;
-        float mapped = RS_DEADZONE_FLOOR + (1f - RS_DEADZONE_FLOOR) * Math.min(1f, curved);
-        return v > 0f ? mapped : -mapped;
+    private boolean isMenuCursorActive() {
+        try {
+            return (SottrActivity.nativeInputContext() & 1) != 0;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
-    private void applyLookDelta(float dx, float dy, long dtMs, int w, int h) {
+    private void sendKey(int vk, boolean down) {
+        try {
+            SottrActivity.nativeKey(vk, down);
+        } catch (Throwable ignored) { }
+    }
+
+    private void setWasd(boolean w, boolean a, boolean s, boolean d) {
+        if (w != wasdW) { wasdW = w; sendKey(VK_W, w); }
+        if (a != wasdA) { wasdA = a; sendKey(VK_A, a); }
+        if (s != wasdS) { wasdS = s; sendKey(VK_S, s); }
+        if (d != wasdD) { wasdD = d; sendKey(VK_D, d); }
+    }
+
+    private void applyLookDelta(float dx, float dy, int w, int h) {
         if (w <= 0 || h <= 0) return;
-        float dtSec = Math.max(0.008f, Math.min(0.040f, dtMs / 1000f));
-        float normVx = (dx / (float) w) / dtSec;
-        float normVy = (-dy / (float) h) / dtSec; // XInput +Y = look up
-        float speed = (float) Math.hypot(normVx, normVy);
-        // Subtle flick acceleration for quick 180-degree turns
-        float accel = speed > 0.65f ? Math.min(1.65f, 1.0f + (speed - 0.65f) * 0.55f) : 1.0f;
-        float vx = normVx * LOOK_VEL_X * cameraSens * accel;
-        float vy = normVy * LOOK_VEL_Y * cameraSens * accel;
-        rx = shapeLookCurve(Math.max(-1f, Math.min(1f, vx)));
-        ry = shapeLookCurve(Math.max(-1f, Math.min(1f, vy)));
-        lastLookMoveMs = SystemClock.uptimeMillis();
-        removeCallbacks(stopLookRunnable);
-        postDelayed(stopLookRunnable, LOOK_IDLE_STOP_MS);
-        publishPad();
+        float ndx = (dx / (float) w) * LOOK_BASE_X * cameraSens;
+        float ndy = (dy / (float) h) * LOOK_BASE_Y * cameraSens;
+        try {
+            SottrActivity.nativeLook(ndx, ndy);
+        } catch (Throwable ignored) { }
     }
 
     private void updateStick(float x, float y) {
@@ -500,16 +487,29 @@ final class TkaTouchView extends View implements TouchOverlay {
         thumbX = stickCx + dx;
         thumbY = stickCy + dy;
 
-        // Pure XInput Left Stick only (no D-Pad mirroring -> 1 step per push in menus, zero weapon-wheel bleed)
-        lx = maxD > 1f ? (dx / maxD) : 0f;
-        ly = maxD > 1f ? (-dy / maxD) : 0f; // XInput +Y is up
-        publishPad();
+        float nx = maxD > 1f ? (dx / maxD) : 0f;
+        float ny = maxD > 1f ? (-dy / maxD) : 0f; // +ny is up/forward
+
+        if (isMenuCursorActive()) {
+            setWasd(false, false, false, false);
+            lx = nx;
+            ly = ny;
+            publishPad();
+        } else {
+            if (lx != 0f || ly != 0f) {
+                lx = 0f;
+                ly = 0f;
+                publishPad();
+            }
+            setWasd(ny > WASD_DEADZONE, nx < -WASD_DEADZONE, ny < -WASD_DEADZONE, nx > WASD_DEADZONE);
+        }
     }
 
     private void releaseStick() {
         stickPtr = -1;
         thumbX = stickCx;
         thumbY = stickCy;
+        setWasd(false, false, false, false);
         lx = 0f;
         ly = 0f;
         publishPad();
@@ -587,14 +587,12 @@ final class TkaTouchView extends View implements TouchOverlay {
                     if (hit.dragLook) {
                         refreshCameraSens();
                         ptrLook.put(pid, new float[]{x, y});
-                ptrLookTime.put(pid, now);
                     }
                     invalidate();
                     return true;
                 }
                 refreshCameraSens();
                 ptrLook.put(pid, new float[]{x, y});
-                ptrLookTime.put(pid, now);
                 ptrTap.put(pid, new float[]{x, y, 0f});
                 ptrTapTime.put(pid, now);
                 return true;
@@ -619,13 +617,10 @@ final class TkaTouchView extends View implements TouchOverlay {
                         float[] prev = ptrLook.get(id);
                         float dx = x - prev[0];
                         float dy = y - prev[1];
-                        Long prevT = ptrLookTime.get(id);
-                        long dtMs = prevT != null ? Math.max(8L, now - prevT) : 16L;
                         prev[0] = x;
                         prev[1] = y;
-                        ptrLookTime.put(id, now);
-                        if (Math.abs(dx) > 0.5f || Math.abs(dy) > 0.5f) {
-                            applyLookDelta(dx, dy, dtMs, w, h);
+                        if (dx != 0f || dy != 0f) {
+                            applyLookDelta(dx, dy, w, h);
                         }
                     }
                 }
@@ -642,12 +637,8 @@ final class TkaTouchView extends View implements TouchOverlay {
                     if (pid == stickPtr) releaseStick();
                     if (ptrBtn.remove(pid) != null) publishPad();
                     boolean wasLook = ptrLook.remove(pid) != null;
-                    ptrLookTime.remove(pid);
                     if (wasLook && ptrLook.isEmpty()) {
-                        removeCallbacks(stopLookRunnable);
-                        rx = 0f;
-                        ry = 0f;
-                        publishPad();
+                        try { SottrActivity.nativeLook(0f, 0f); } catch (Throwable ignored) { }
                     }
                     float[] tap = ptrTap.remove(pid);
                     Long t0 = ptrTapTime.remove(pid);
@@ -673,19 +664,17 @@ final class TkaTouchView extends View implements TouchOverlay {
     }
 
     @Override public void clearInput(String why) {
-        removeCallbacks(stopLookRunnable);
         stickPtr = -1;
         thumbX = stickCx;
         thumbY = stickCy;
+        setWasd(false, false, false, false);
         lx = 0f;
         ly = 0f;
-        rx = 0f;
-        ry = 0f;
         ptrBtn.clear();
         ptrLook.clear();
-        ptrLookTime.clear();
         ptrTap.clear();
         ptrTapTime.clear();
+        try { SottrActivity.nativeLook(0f, 0f); } catch (Throwable ignored) { }
         publishPad();
         invalidate();
     }

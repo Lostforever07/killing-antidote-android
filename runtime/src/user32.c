@@ -1021,6 +1021,7 @@ static uint8_t g_key_pressed[256];       /* pressed since last GetAsyncKeyState 
 void w64_user32_key_state(int vk, int down) {
     if (vk < 0 || vk >= 256) return;
     if (down) { g_keys[vk] = 0x80; g_key_pressed[vk] = 1; g_key_hold_until[vk] = 0; }
+    else if (vk == 'W' || vk == 'A' || vk == 'S' || vk == 'D') { g_keys[vk] = 0; g_key_hold_until[vk] = 0; }
     else if (g_keys[vk]) g_key_hold_until[vk] = w64_now_ns() + 900ull * 1000000ull; /* hold 900ms: slow menu poll */
 }
 static int key_down_now(int vk) {
@@ -1628,8 +1629,10 @@ void w64_user32_key(int vk, int down)
             post_activation(main_h, "key");
         }
     }
-    w64_log("[input] key vk=%#x down=%d -> main=%#llx focus=%#llx", vk, down,
-            (unsigned long long)main_h, (unsigned long long)g_focus);
+    if (vk != 'W' && vk != 'A' && vk != 'S' && vk != 'D') {
+        w64_log("[input] key vk=%#x down=%d -> main=%#llx focus=%#llx", vk, down,
+                (unsigned long long)main_h, (unsigned long long)g_focus);
+    }
     w64_user32_key_state(vk, down);
     w64_user32_raw_key(vk, down);
     uint64_t lp = 1 | ((uint64_t)(vk_to_sc(vk) & 0xFF) << 16) | ((vk_to_sc(vk) & 0xE000) ? (1ull << 24) : 0) | (down ? 0 : (3ull << 30));
