@@ -1361,6 +1361,9 @@ pub fn patch_unaligned_sigbus_sites(guest_va: u64, bytes: &mut [u8]) -> u64 {
         (0x142bb64f0, 0x390), // boot hit:   LDAPR X12, [X14] (8B unaligned)
         (0x1420d4fb0, 0x100), // boot hit:   LDAPR X10, [X8] (8B unaligned)
         (0x1425b95d0, 0x1fc), // 100+ hits:  LDAPR X6, [X7] (8B unaligned)
+        (0x142eeb160, 0x26c), // boot hit:   LDAPR X0, [X0] (8B unaligned)
+        (0x1425a5790, 0x6f4), // 100+ hits:  LDAPR X13, [X5] (8B unaligned)
+        (0x1426e6e30, 0xbb4), // 100+ hits:  LDAPR X7, [X5] (8B unaligned)
     ];
     const MASK: u32 = 0x3FFF_FC00;
     const LDAR: u32 = 0x08DF_FC00;

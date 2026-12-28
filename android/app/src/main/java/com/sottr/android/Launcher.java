@@ -2004,13 +2004,13 @@ public class Launcher extends Activity {
         addSettingRow(spdCard, "Graphics Settings",
             () -> {
                 String pr = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_PRESET, defaultPreset());
-                if ("custom".equals(pr)) return "Custom (12 UE4 toggles)";
+                if ("custom".equals(pr)) return "Custom (11 UE4 toggles)";
                 if ("max".equals(pr)) return "Max";
                 if ("high".equals(pr) || "original".equals(pr)) return "Original (High)";
                 if ("balanced".equals(pr)) return "Balanced";
                 return "Performance (Low)";
             },
-            "Choose a preset or pick Custom for all 12 UE4 graphics toggles.",
+            "Choose a preset or pick Custom for all 11 UE4 graphics toggles.",
             () -> showRadioDialog("Graphics Settings",
                 new String[]{"Max", "Original (High)", "Balanced", "Performance (Low)", "Custom..."},
                 new String[]{"max", "high", "balanced", "low", "custom"},
@@ -3359,7 +3359,7 @@ public class Launcher extends Activity {
         final Button[] btns = new Button[names.length];
 
         final Runnable styleBtn = () -> {
-            for (int k = 0; k < names.length; k++) {
+            for (int k = 1; k < names.length; k++) {
                 Button b = btns[k];
                 if (b == null) continue;
                 boolean isOn = vals[k] != 0;
@@ -3371,7 +3371,8 @@ public class Launcher extends Activity {
             }
         };
 
-        for (int i = 0; i < names.length; i++) {
+        // Index 0 (AA) is controlled by the main Anti-aliasing row; show toggles 1..11 only.
+        for (int i = 1; i < names.length; i++) {
             final int idx = i;
             Button rowBtn = new Button(this);
             rowBtn.setAllCaps(false);
@@ -3418,7 +3419,8 @@ public class Launcher extends Activity {
         allOn.setTextColor(Color.rgb(166, 179, 172));
         allOn.setBackgroundColor(Color.TRANSPARENT);
         allOn.setOnClickListener(v -> {
-            for (int i = 0; i < names.length; i++) vals[i] = 1;
+            vals[0] = 0;
+            for (int i = 1; i < names.length; i++) vals[i] = 1;
             styleBtn.run();
         });
 

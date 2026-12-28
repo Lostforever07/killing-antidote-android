@@ -54,7 +54,8 @@ final class UeEngineIniWriter {
         boolean motionBlur = isCustom ? (cv[6] != 0) : prefs.getBoolean(Launcher.PREF_MOTION_BLUR, false);
         boolean dof = isCustom ? (cv[7] != 0) : prefs.getBoolean(Launcher.PREF_DOF, false);
         boolean bloomHigh = isCustom ? (cv[5] != 0) : !"low".equals(preset);
-        String aa = isCustom ? (cv[0] != 0 ? "taa" : "off") : Launcher.aaMode(prefs);
+        // AA is always controlled by the main Launcher Anti-aliasing row (Off / FXAA / TAA)
+        String aa = Launcher.aaMode(prefs);
         String grassMode = isCustom ? (cv[9] != 0 ? "100" : "off") : prefs.getString(Launcher.PREF_GRASS_MODE, "off");
         int gfxScale = prefs.getInt(Launcher.PREF_GFX_SCALE, 100);
         if (gfxScale < 35) gfxScale = 35;
@@ -166,8 +167,8 @@ final class UeEngineIniWriter {
             eng.append("r.LightMaxDrawDistanceScale=0.6\n");
         }
         // Build #24: OLED / Filmic clarity filter (crisp contrast + zero chromatic aberration)
-        eng.append("r.Color.Min=-0.012\n");
-        eng.append("r.Color.Mid=0.47\n");
+        eng.append("r.Color.Min=-0.004\n");
+        eng.append("r.Color.Mid=0.49\n");
         eng.append("r.Color.Max=1.02\n");
         eng.append("r.TonemapperFilm=1\n");
         eng.append("r.Tonemapper.GrainQuantization=0\n");
