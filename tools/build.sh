@@ -128,21 +128,18 @@ for LIB in libmain.so; do
 done
 echo "Clean-room ELF check PASS (0 lifted symbols in libmain.so)"
 
-echo "== 6/7 generate procedural launcher icons"
-if [ ! -f android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png ] || [ ! -f docs/icon_512.png ] || [ -n "$FORCE" ]; then
-  python3 tools/make_icon.py android/app/src/main/res
-fi
+echo "== 6/7 using custom The Killing Antidote adaptive launcher icons"
 
 echo "== 7/7 build, 16-KiB zipalign & v2+v3 sign APK (no v4 .idsig)"
-if [ -z "$SOTTR_KEYSTORE" ]; then
+if [ -z "$SOTTR_KEYSTORE" ] || [ ! -s "$SOTTR_KEYSTORE" ]; then
   KS="$ROOT/work/release.keystore"
   mkdir -p "$ROOT/work"
-  if [ ! -f "$KS" ]; then
-    keytool -genkeypair -v -keystore "$KS" -storepass android -keypass android \
-      -alias sottrrecomp -keyalg RSA -keysize 2048 -validity 10000 \
-      -dname "CN=SOTTRRecompAndroid, O=LocalBuild" >/dev/null 2>&1
-  fi
-  export SOTTR_KEYSTORE="$KS" SOTTR_KEYSTORE_PASSWORD=android SOTTR_KEY_ALIAS=sottrrecomp SOTTR_KEY_PASSWORD=android
+  rm -f "$KS"
+  keytool -genkeypair -storetype PKCS12 -keystore "$KS" -storepass android -keypass android \
+    -alias sottrrecomp -keyalg RSA -keysize 2048 -validity 10000 \
+    -dname "CN=TKAAndroid, O=LocalBuild"
+  test -s "$KS"
+  export SOTTR_KEYSTORE="$KS" SOTTR_KEYSTORE_TYPE=PKCS12 SOTTR_KEYSTORE_PASSWORD=android SOTTR_KEY_ALIAS=sottrrecomp SOTTR_KEY_PASSWORD=android
 fi
 echo "sdk.dir=$SDK" > android/local.properties
 (cd android && sh ./gradlew -q --no-daemon assembleRelease)
@@ -150,7 +147,7 @@ VER=$(grep -o 'versionName = "[^"]*"' android/app/build.gradle.kts | cut -d'"' -
 mkdir -p out
 RAW="android/app/build/outputs/apk/release/app-release.apk"
 ALIGNED="$ROOT/work/sottr-aligned.apk"
-OUT="out/ShadowOfTheTombRaider-Android-AOT-$VER.apk"
+OUT="out/TheKillingAntidote-Android-AOT-$VER.apk"
 "$BT/zipalign" -f -P 16 4 "$RAW" "$ALIGNED"
 "$BT/apksigner" sign --ks "$SOTTR_KEYSTORE" --ks-pass "pass:$SOTTR_KEYSTORE_PASSWORD" \
   --ks-key-alias "$SOTTR_KEY_ALIAS" --key-pass "pass:$SOTTR_KEY_PASSWORD" \

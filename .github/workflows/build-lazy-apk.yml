@@ -17,6 +17,9 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
   workflow_dispatch:
     inputs:
       publish_release:
@@ -238,7 +241,7 @@ jobs:
       - name: Verify artifact (dxvk-only-v2 libs, markers, no game files)
         run: |
           ls -lh out/
-          APK="$(ls out/ShadowOfTheTombRaider-Android-AOT-*.apk | head -n1)"
+          APK="$(ls out/*.apk | head -n1)"
           test -n "$APK" && test -s "$APK"
           unzip -l "$APK" > /tmp/apk-list.txt
           grep -E "lib/arm64-v8a/.*\.so" /tmp/apk-list.txt

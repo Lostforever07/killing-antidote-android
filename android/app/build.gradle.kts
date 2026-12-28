@@ -35,14 +35,14 @@ android {
     androidResources {
         noCompress += "bin"
     }
-    val ks = System.getenv("SOTTR_KEYSTORE")
+    val ks = System.getenv("SOTTR_KEYSTORE")?.takeIf { it.isNotBlank() }
     signingConfigs {
         if (ks != null) create("own") {
-            storeType = System.getenv("SOTTR_KEYSTORE_TYPE") ?: "PKCS12"
+            storeType = System.getenv("SOTTR_KEYSTORE_TYPE")?.takeIf { it.isNotBlank() } ?: "PKCS12"
             storeFile = file(ks)
-            storePassword = System.getenv("SOTTR_KEYSTORE_PASSWORD")
-            keyAlias = System.getenv("SOTTR_KEY_ALIAS")
-            keyPassword = System.getenv("SOTTR_KEY_PASSWORD")
+            storePassword = System.getenv("SOTTR_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "android"
+            keyAlias = System.getenv("SOTTR_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "sottrrecomp"
+            keyPassword = System.getenv("SOTTR_KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "android"
         }
     }
     buildTypes {
