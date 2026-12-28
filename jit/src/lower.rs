@@ -1387,8 +1387,34 @@ pub unsafe extern "C" fn se_jit_unsupported(c: *mut SeCpu, pc: u64, mnemonic_id:
 #[no_mangle]
 pub unsafe extern "C" fn se_jit_idiv(c: *mut SeCpu, divisor: u64, size: u32, signed: u32) -> i32 {
     if divisor == 0 {
-        eprintln!("[jit] SE_TRAP idiv divisor=0 size={} signed={} rax={:#x} rdx={:#x} rip={:#x}",
-                  size, signed, (*c).r[0], (*c).r[2], (*c).rip);
+        use core::sync::atomic::{AtomicU32, Ordering};
+        static DIV0_HITS: AtomicU32 = AtomicU32::new(0);
+        let hit = DIV0_HITS.fetch_add(1, Ordering::Relaxed) + 1;
+        let rip = (*c).rip;
+        eprintln!(
+            "[jit] DIV0 hit={} size={} signed={} rax={:#x} rbx={:#x} rcx={:#x} rdx={:#x} rsi={:#x} rdi={:#x} r8={:#x} r9={:#x} rsp={:#x} rbp={:#x} rip={:#x}",
+            hit, size, signed,
+            (*c).r[0], (*c).r[3], (*c).r[1], (*c).r[2],
+            (*c).r[6], (*c).r[7], (*c).r[8], (*c).r[9],
+            (*c).r[4], (*c).r[5], rip
+        );
+        if hit == 1 && rip >= 0x14000_1000 && rip < 0x14800_0000 {
+            let bytes = core::slice::from_raw_parts(rip as *const u8, 128);
+            let mut hex = String::with_capacity(128 * 3);
+            for b in bytes {
+                use core::fmt::Write;
+                let _ = write!(&mut hex, "{:02x} ", b);
+            }
+            eprintln!("[jit] DIV0 code[rip..+128]: {}", hex);
+        }
+        if hit <= 10 {
+            /* Diagnostic bring-up continuation (capped at 10 hits) so we can see
+             * whether UE4 proceeds past first-present to the title screen while
+             * logging exact context to fix the true root cause. */
+            (*c).r[0] = 0;
+            (*c).r[2] = 0;
+            return SE_OK;
+        }
         (*c).error = SE_TRAP;
         return SE_TRAP;
     }

@@ -1032,7 +1032,7 @@ public class Launcher extends Activity {
                 rightLimit = w - u(78);
             }
             if (style == MENU) {
-                Paint tp = uiPaint(66, on ? Color.rgb(255, 226, 160) : CYAN);
+                Paint tp = uiPaint(78, on ? Color.rgb(255, 226, 160) : CYAN);
                 tp.setLetterSpacing(0.04f);
                 tp.setShadowLayer(u(5), 0, u(3), Color.argb(210, 0, 0, 0));
                 float detailW = detail != null ? w * 0.34f : 0;
@@ -1747,9 +1747,9 @@ public class Launcher extends Activity {
             logoIv.setImageBitmap(logoBmp);
             logoIv.setScaleType(ImageView.ScaleType.FIT_START);
             int lw = Math.min(u(560), Math.round(screenW * 0.30f));
-            int lh = Math.min(u(245), Math.max(u(130), Math.round(lw * (logoBmp.getHeight() / (float) logoBmp.getWidth()))));
-            place(home, logoIv, contentX + u(42), u(26), lw, lh);
-            menuStartY = u(26) + lh + u(22);
+            int lh = Math.min(u(220), Math.max(u(125), Math.round(lw * (logoBmp.getHeight() / (float) logoBmp.getWidth()))));
+            place(home, logoIv, contentX + u(42), u(20), lw, lh);
+            menuStartY = u(20) + lh + u(16);
         } else {
             TextView homeTitle = uiText(88, GOLD);
             homeTitle.setText("THE KILLING ANTIDOTE");
@@ -1792,8 +1792,8 @@ public class Launcher extends Activity {
         String[] homeNames = {"PLAY", "PERFORMANCE", "CONTROLS", "MODS", "STORAGE", "EXIT", "EXPORT LOG"};
         RowButton[] menu = new RowButton[homeNames.length];
         menu[0] = play;
-        int itemH = u(74);
-        int itemStep = u(82);
+        int itemH = u(86);
+        int itemStep = u(92);
         for (int i = 0; i < menu.length; i++) {
             if (menu[i] == null) menu[i] = new RowButton(RowButton.MENU);
             menu[i].setRow(homeNames[i], null, null);
