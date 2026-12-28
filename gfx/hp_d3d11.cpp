@@ -1337,6 +1337,17 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                                     big_mask |= (1UL << c);
                                 }
                             }
+                        } else if (pin_prime && prime_cnt >= 3) {
+                            /* Build #24: when >=3 cores tie at max_f (e.g. prime core disabled or 3-big SoC),
+                             * isolate RenderThread on 1 dedicated highest-indexed fastest core so workers stay off it. */
+                            long pick = -1;
+                            for (long c = ncpu - 1; c >= 0; c--) {
+                                if (freqs[c] == max_f) { pick = c; break; }
+                            }
+                            if (pick >= 0) {
+                                CPU_SET((int)pick, &set);
+                                big_mask |= (1UL << pick);
+                            }
                         } else {
                             long thresh = (max_f * 75L) / 100L;
                             for (long c = 0; c < ncpu; c++) {
@@ -1438,24 +1449,119 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                                     if (pc >= 1 && pc <= 2) {
                                         saved_prime_mask = pm;
                                         saved_prime_cnt = pc;
+                                    } else if (pc >= 3) {
+                                        for (long c = ncpu_i - 1; c >= 0; c--) {
+                                            if (pf[c] == pmax) {
+                                                saved_prime_mask = (1UL << c);
+                                                saved_prime_cnt = 1;
+                                                break;
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
-                        if (repin82_cached && saved_prime_mask != 0 && rmask != saved_prime_mask) {
+                        /* Perf #84: dynamic thermal clock fallback when single prime core is throttled <= 900MHz
+                         * while another fast core runs >= 1800MHz (e.g. HyperOS Joyose capping cpu7 to 633MHz).
+                         * Killswitch: W64_THERM_MIGRATE=0 disables fallback. */
+                        static int therm_mig_cached = -1;
+                        static unsigned long active_target_mask = 0;
+                        static int active_target_cnt = 0;
+                        static int therm_low_streak = 0;
+                        static int therm_hi_streak = 0;
+                        static int therm_mig_logs = 0;
+                        if (therm_mig_cached < 0) {
+                            const char* e_tm = getenv("W64_THERM_MIGRATE");
+                            therm_mig_cached = (!e_tm || e_tm[0] != '0') ? 1 : 0;
+                        }
+                        if (active_target_mask == 0 && saved_prime_mask != 0) {
+                            active_target_mask = saved_prime_mask;
+                            active_target_cnt = saved_prime_cnt;
+                        }
+                        if (therm_mig_cached && saved_prime_cnt == 1 && saved_prime_mask != 0) {
+                            long prime_cpu = -1;
+                            for (long c = 0; c < ncpu_i; c++) {
+                                if (saved_prime_mask & (1UL << c)) { prime_cpu = c; break; }
+                            }
+                            if (prime_cpu >= 0) {
+                                long prime_cur = 0;
+                                char pfp[96];
+                                snprintf(pfp, sizeof(pfp), "/sys/devices/system/cpu/cpu%ld/cpufreq/scaling_cur_freq", prime_cpu);
+                                if (FILE* ff = fopen(pfp, "r")) {
+                                    (void)fscanf(ff, "%ld", &prime_cur);
+                                    fclose(ff);
+                                }
+                                if (active_target_mask == saved_prime_mask) {
+                                    long best_alt = -1, best_alt_cur = 0;
+                                    unsigned long um_t = 0;
+                                    if (const char* e_um = getenv("W64_CPU_MASK")) {
+                                        if (e_um[0] && !(e_um[0] == '0' && e_um[1] == ' ')) um_t = strtoul(e_um, nullptr, 16);
+                                    }
+                                    for (long c = ncpu_i - 1; c >= 0; c--) {
+                                        if (c == prime_cpu) continue;
+                                        if (um_t && !(um_t & (1UL << c))) continue;
+                                        char cfp[96];
+                                        long cf = 0;
+                                        snprintf(cfp, sizeof(cfp), "/sys/devices/system/cpu/cpu%ld/cpufreq/scaling_cur_freq", c);
+                                        if (FILE* ff = fopen(cfp, "r")) {
+                                            if (fscanf(ff, "%ld", &cf) == 1 && cf > best_alt_cur) {
+                                                best_alt_cur = cf;
+                                                best_alt = c;
+                                            }
+                                            fclose(ff);
+                                        }
+                                    }
+                                    if (prime_cur > 0 && prime_cur <= 900000 && best_alt >= 0 && best_alt_cur >= 1800000) {
+                                        therm_low_streak++;
+                                        if (therm_low_streak >= 2) {
+                                            active_target_mask = (1UL << best_alt);
+                                            active_target_cnt = 1;
+                                            iso_cnt = 0;
+                                            therm_low_streak = 0;
+                                            therm_hi_streak = 0;
+                                            if (therm_mig_logs < 8) {
+                                                therm_mig_logs++;
+                                                w64_log_error("[perf84] thermal migrate render-tid=%d cpu%ld(%ldMHz) -> cpu%ld(%ldMHz)",
+                                                              render_tid, prime_cpu, prime_cur / 1000, best_alt, best_alt_cur / 1000);
+                                            }
+                                        }
+                                    } else {
+                                        therm_low_streak = 0;
+                                    }
+                                } else {
+                                    if (prime_cur >= 2000000) {
+                                        therm_hi_streak++;
+                                        if (therm_hi_streak >= 2) {
+                                            active_target_mask = saved_prime_mask;
+                                            active_target_cnt = saved_prime_cnt;
+                                            iso_cnt = 0;
+                                            therm_hi_streak = 0;
+                                            if (therm_mig_logs < 8) {
+                                                therm_mig_logs++;
+                                                w64_log_error("[perf84] thermal restore render-tid=%d -> cpu%ld(%ldMHz)",
+                                                              render_tid, prime_cpu, prime_cur / 1000);
+                                            }
+                                        }
+                                    } else {
+                                        therm_hi_streak = 0;
+                                    }
+                                }
+                            }
+                        }
+                        if (repin82_cached && active_target_mask != 0 && rmask != active_target_mask) {
                             cpu_set_t pset;
                             CPU_ZERO(&pset);
                             for (long c = 0; c < ncpu_i; c++) {
-                                if (saved_prime_mask & (1UL << c)) CPU_SET((int)c, &pset);
+                                if (active_target_mask & (1UL << c)) CPU_SET((int)c, &pset);
                             }
                             sched_setaffinity(render_tid, sizeof(pset), &pset);
                             if (repin82_logs < 8) {
                                 repin82_logs++;
                                 w64_log_error("[perf82] re-pinned render-tid=%d (was 0x%lx -> 0x%lx)",
-                                              render_tid, rmask, saved_prime_mask);
+                                              render_tid, rmask, active_target_mask);
                             }
-                            rmask = saved_prime_mask;
-                            rcnt = saved_prime_cnt;
+                            rmask = active_target_mask;
+                            rcnt = active_target_cnt;
                         }
                         if (rcnt >= 1 && rcnt <= 2) {
                             cpu_set_t non_prime;

@@ -1270,6 +1270,9 @@ pub unsafe extern "C" fn w64_jit_init(
         0x140ea4240, 0x143424710, 0x184198740, 0x1840507d0,
         0x14268a720, 0x1426bd4b0, 0x140cecde0, 0x142b4e690,
         0x1425e98a0, 0x1426d5160,
+        // Build #24: remaining 8 verified hot s=2/3 targets from Build #23
+        0x184040ae0, 0x184193190, 0x1841089a0, 0x184050450,
+        0x184042280, 0x14289c1c0, 0x142efa660, 0x142299320,
     ];
     let mut promoted = 0usize;
     for &va in HOT_ICALL_TARGETS {

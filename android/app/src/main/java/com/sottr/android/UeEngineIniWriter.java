@@ -76,12 +76,13 @@ final class UeEngineIniWriter {
         }
         foliageDist = "off".equals(grassMode) ? 0.30f : ("50".equals(grassMode) ? 0.65f : 1.0f);
 
-        // Shadow quality: enforce soft PCF filtering floor (1024px, 2 cascades, r.ShadowQuality >= 2)
-        // so shadows never degrade into hard 1-tap blocky squares even on Performance (Low).
+        // Shadow quality: Custom -> Shadows OFF disables shadows completely (r.ShadowQuality=0)
+        // for max RenderThread FPS; presets keep soft 1024px PCF floor (1 cascade on Low).
+        boolean shadowOff = isCustom && (cv[2] == 0);
         boolean highShadows = isCustom ? (cv[2] != 0) : ("high".equals(preset) || "max".equals(preset));
-        int shadowRes = shadowLow ? 1024 : (highShadows ? 2048 : 1024);
-        int shadowCascades = shadowLow ? 2 : (highShadows ? 3 : 2);
-        int shadowQual = shadowLow ? 2 : (highShadows ? 3 : 2);
+        int shadowRes = shadowOff ? 256 : (shadowLow ? 1024 : (highShadows ? 2048 : 1024));
+        int shadowCascades = shadowOff ? 0 : ("low".equals(preset) ? 1 : (highShadows ? 3 : 2));
+        int shadowQual = shadowOff ? 0 : (shadowLow ? 2 : (highShadows ? 3 : 2));
 
         // AA quality
         int aaQual = "off".equals(aa) ? 0 : ("smaa".equals(aa) ? 2 : 3);
@@ -143,7 +144,7 @@ final class UeEngineIniWriter {
             eng.append("r.RefractionQuality=0\n");
             eng.append("r.TranslucencyLightingVolumeDim=24\n");
         }
-        // Offload RenderThread draw-list and visibility work onto worker cores
+        // Offload RenderThread draw-list, occlusion, and visibility work onto worker cores
         eng.append("r.RHICmdBypass=0\n");
         eng.append("r.ParallelRendering=1\n");
         eng.append("r.ParallelInitViews=1\n");
@@ -151,6 +152,29 @@ final class UeEngineIniWriter {
         eng.append("r.ParallelBasePass=1\n");
         eng.append("r.ParallelTranslucency=1\n");
         eng.append("r.OcclusionCullParallelPrimFetch=1\n");
+        // Build #24: UE4 + DXVK RenderThread CPU cutters (occlusion stalls, draw-call batching, shadow cache)
+        eng.append("r.NumBufferedOcclusionQueries=3\n");
+        eng.append("r.HZBOcclusion=1\n");
+        eng.append("r.MeshDrawCommands.DynamicInstancing=1\n");
+        eng.append("r.MeshDrawCommands.UseCachedCommands=1\n");
+        eng.append("r.CachedShadowsCastFromMovablePrimitives=0\n");
+        eng.append("r.EarlyZPass=2\n");
+        eng.append("r.EarlyZPassOnlyMaterialMasking=1\n");
+        eng.append("r.OneFrameThreadLag=1\n");
+        eng.append("r.GTSyncType=0\n");
+        if (isLow || lodLow) {
+            eng.append("r.LightMaxDrawDistanceScale=0.6\n");
+        }
+        // Build #24: OLED / Filmic clarity filter (crisp contrast + zero chromatic aberration)
+        eng.append("r.Color.Min=-0.012\n");
+        eng.append("r.Color.Mid=0.47\n");
+        eng.append("r.Color.Max=1.02\n");
+        eng.append("r.TonemapperFilm=1\n");
+        eng.append("r.Tonemapper.GrainQuantization=0\n");
+        eng.append("r.SceneColorFringeQuality=0\n");
+        eng.append("r.TemporalAACurrentFrameWeight=0.2\n");
+        eng.append("r.TemporalAASamples=4\n");
+        eng.append("r.ToneMapper.Sharpen=0.8\n");
         eng.append("r.MotionBlurQuality=").append(motionBlur ? 3 : 0).append('\n');
         eng.append("r.DepthOfFieldQuality=").append(dof ? 2 : 0).append('\n');
         eng.append("r.PostProcessAAQuality=").append(aaQual).append('\n');
@@ -185,7 +209,7 @@ final class UeEngineIniWriter {
         // Always update GameUserSettings.ini on launch so Launcher graphics/shadow changes take effect
         File gusFile = new File(cfgDir, "GameUserSettings.ini");
         int sg = "low".equals(preset) ? 0 : ("balanced".equals(preset) ? 1 : 2);
-        int sgShadow = Math.max(1, shadowLow ? 1 : (highShadows ? 2 : 1));
+        int sgShadow = shadowOff ? 0 : Math.max(1, shadowLow ? 1 : (highShadows ? 2 : 1));
         int sgPost = isCustom ? (cv[10] != 0 ? 2 : 0) : sg;
         int sgEffects = isCustom ? (cv[11] != 0 ? 2 : 0) : sg;
         int sgView = isCustom ? (cv[8] != 0 ? 2 : 0) : (lodLow ? 0 : sg);
