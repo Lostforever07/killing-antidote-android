@@ -293,8 +293,8 @@ pub fn host_arm64_caps() -> u32 {
 ///   0 = Off (only explicit LOCK / XCHG [mem] / FENCE / PAUSE)
 ///   1 = Smart TSO: writable RIP globals + sync functions
 ///       (LOCK/XCHG/CMPXCHG/PAUSE/FENCE) + invariant spin-wait loops
-///   2 = Smart TSO + Store-Release (`STLR`) on all non-RSP stores
-///   3 = Full Strict TSO (default on aarch64: `LDAR`/`STLR` on all non-RSP, non-RO loads & stores)
+///   2 = Smart TSO + Store-Release (`STLR`) on all non-RSP stores (default on aarch64)
+///   3 = Full Strict TSO (`LDAR`/`STLR` on all non-RSP, non-RO loads & stores)
 /// Legacy `SE64_JIT_STRICT_TSO=0|1` is honoured if `SE64_JIT_TSO` is unset.
 pub fn arm_tso_mode() -> u32 {
     static MODE: OnceLock<u32> = OnceLock::new();
@@ -307,7 +307,7 @@ pub fn arm_tso_mode() -> u32 {
         if let Ok(v) = std::env::var("SE64_JIT_STRICT_TSO") {
             return if v == "0" { 0 } else { 3 };
         }
-        if cfg!(target_arch = "aarch64") { 3 } else { 0 }
+        if cfg!(target_arch = "aarch64") { 2 } else { 0 }
     })
 }
 
@@ -1356,6 +1356,9 @@ pub fn patch_unaligned_sigbus_sites(guest_va: u64, bytes: &mut [u8]) -> u64 {
         (0x14203c370, 0x58),  // 100+ hits:  LDAPR X7, [X6] (8B unaligned)
         (0x140836890, 0xf8),  // boot hit:   LDAPR X10, [X6] (8B unaligned)
         (0x140f67420, 0xcc8), // boot hit:   LDAPR X14, [X13] (8B unaligned)
+        (0x142581e20, 0xf4),  // 10k+ hits:  LDAPR X7, [X13] (8B unaligned)
+        (0x141def1a0, 0x180), // 100+ hits:  LDAPR X8, [X7] (8B unaligned)
+        (0x142bb64f0, 0x390), // boot hit:   LDAPR X12, [X14] (8B unaligned)
     ];
     const MASK: u32 = 0x3FFF_FC00;
     const LDAR: u32 = 0x08DF_FC00;

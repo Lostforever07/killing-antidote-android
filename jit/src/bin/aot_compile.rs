@@ -189,7 +189,7 @@ fn main() {
         .map(|n| n.get())
         .unwrap_or(4);
     let mut caps: u32 = 0; // Portable baseline ARMv8-A by default (runs on 100% of ARM64 devices)
-    let mut tso: u32 = 3;  // Full x86-TSO LDAR/STLR (matches Android ARM64 default SE64_JIT_TSO=3)
+    let mut tso: u32 = 2;  // Balanced TSO t2 (matches Android ARM64 default SE64_JIT_TSO=2)
     let mut limit: Option<usize> = None;
 
     let mut i = 3;

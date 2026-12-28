@@ -1150,19 +1150,53 @@ pub unsafe extern "C" fn w64_jit_init(
         if evicted > 0 {
             eprintln!("[aot] evicted {} dynamic gfx-patch functions for fresh compile", evicted);
         }
+        let mut memcpy_hits = 0usize;
         let off_memcpy = 0x237a230usize;
         if off_memcpy + 8 <= image_size
             && &pe_slice[off_memcpy..off_memcpy + 8] == &[0x4c, 0x8b, 0xd9, 0x4c, 0x8b, 0xd2, 0x49, 0x83]
         {
             eng.nt_table.insert_tagged(image_base + off_memcpy as u64, se_hle_memcpy, false);
+            memcpy_hits += 1;
             eprintln!("[jit] HLE native ARM64 memcpy/memmove installed at 0x{:x}", image_base + off_memcpy as u64);
         }
+        let mut memset_hits = 0usize;
         let off_memset = 0x237a000usize;
         if off_memset + 8 <= image_size
             && &pe_slice[off_memset..off_memset + 8] == &[0x4c, 0x8b, 0xd9, 0x0f, 0xb6, 0xd2, 0x49, 0xb9]
         {
             eng.nt_table.insert_tagged(image_base + off_memset as u64, se_hle_memset, false);
+            memset_hits += 1;
             eprintln!("[jit] HLE native ARM64 memset installed at 0x{:x}", image_base + off_memset as u64);
+        }
+        // Generic 16-byte-aligned MSVC x64 MASM CRT scan for UE4 / TKA static CRT builds.
+        if (memcpy_hits == 0 || memset_hits == 0) && std::env::var("W64_HLE_CRT").map(|v| v != "0").unwrap_or(true) {
+            const SIG_MEMCPY: [u8; 9] = [0x4c, 0x8b, 0xd9, 0x4c, 0x8b, 0xd2, 0x49, 0x83, 0xf8];
+            const SIG_MEMSET_A: [u8; 16] = [0x4c, 0x8b, 0xd9, 0x0f, 0xb6, 0xd2, 0x49, 0xb9, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01];
+            const SIG_MEMSET_B: [u8; 16] = [0x48, 0x8b, 0xc1, 0x0f, 0xb6, 0xd2, 0x49, 0xb9, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01];
+            const SIG_MEMSET_C: [u8; 16] = [0x4c, 0x8b, 0xd9, 0x0f, 0xb6, 0xd2, 0x49, 0xba, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01];
+            const SIG_MEMCMP: [u8; 8] = [0x48, 0x2b, 0xd1, 0x49, 0x83, 0xf8, 0x08, 0x72];
+            let mut memcmp_hits = 0usize;
+            let mut off = 0x1000usize;
+            while off + 16 <= image_size {
+                let w = &pe_slice[off..off + 16];
+                if memcpy_hits < 2 && &w[..9] == &SIG_MEMCPY[..] {
+                    let va = image_base + off as u64;
+                    eng.nt_table.insert_tagged(va, se_hle_memcpy, false);
+                    memcpy_hits += 1;
+                    eprintln!("[jit] AOB HLE native ARM64 memcpy/memmove installed at 0x{:x}", va);
+                } else if memset_hits < 2 && (w == &SIG_MEMSET_A[..] || w == &SIG_MEMSET_B[..] || w == &SIG_MEMSET_C[..]) {
+                    let va = image_base + off as u64;
+                    eng.nt_table.insert_tagged(va, se_hle_memset, false);
+                    memset_hits += 1;
+                    eprintln!("[jit] AOB HLE native ARM64 memset installed at 0x{:x}", va);
+                } else if memcmp_hits < 2 && &w[..8] == &SIG_MEMCMP[..] {
+                    let va = image_base + off as u64;
+                    eng.nt_table.insert_tagged(va, se_hle_memcmp, false);
+                    memcmp_hits += 1;
+                    eprintln!("[jit] AOB HLE native ARM64 memcmp installed at 0x{:x}", va);
+                }
+                off += 16;
+            }
         }
         let hle_math_on = std::env::var("W64_HLE_MATH").map(|v| v != "0").unwrap_or(true);
         if hle_math_on {
@@ -1229,6 +1263,24 @@ pub unsafe extern "C" fn w64_jit_init(
     // debug.sottrrecomp.env property could reach it in a shipped
     // build). Guest entry runs only after this returns locked.
     eng.precompile_all_and_lock();
+    // Perf #82: Promote verified hot TKA indirect-call targets from probe depth >= 2 into
+    // slot 0 or 1 so the inline 2-slot icall fast path hits without falling back to `call64`.
+    const HOT_ICALL_TARGETS: &[u64] = &[
+        0x141fd8390, 0x18403cc40, 0x141fd8610, 0x1841992b0,
+        0x140ea4240, 0x143424710, 0x184198740, 0x1840507d0,
+        0x14268a720, 0x1426bd4b0, 0x140cecde0, 0x142b4e690,
+        0x1425e98a0, 0x1426d5160,
+    ];
+    let mut promoted = 0usize;
+    for &va in HOT_ICALL_TARGETS {
+        if let Some((from_s, to_s)) = eng.nt_table.promote_hot_target(va) {
+            promoted += 1;
+            eprintln!("[perf82] promoted hot icall 0x{:x} s={} -> s={}", va, from_s, to_s);
+        }
+    }
+    if promoted > 0 {
+        eprintln!("[perf82] promoted {} hot icall targets into inline fast path (cache=v{})", promoted, cache::CACHE_VERSION);
+    }
     0
 }
 

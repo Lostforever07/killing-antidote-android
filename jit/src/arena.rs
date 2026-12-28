@@ -211,6 +211,54 @@ impl CodeTable {
         self.fallback.lock().unwrap().insert(target, raw);
     }
 
+    /// Perf #82: Promote a verified hot indirect-call target from probe depth >= 2 into
+    /// slot 0 or 1 so the inline 2-slot icall fast path hits without falling back to `call64`.
+    /// Must only be called single-threaded at load time (before guest threads start).
+    pub fn promote_hot_target(&self, target: u64) -> Option<(i32, i32)> {
+        let h = Self::hash(target);
+        let mut found_probe: Option<usize> = None;
+        let mut found_ptr: *mut u8 = ptr::null_mut();
+        for probe in 0..8 {
+            let slot = &self.slots[(h + probe) & CACHE_MASK];
+            let k = slot.target.load(Ordering::Relaxed);
+            if k == target {
+                let p = slot.fn_ptr.load(Ordering::Acquire);
+                if !p.is_null() {
+                    found_probe = Some(probe);
+                    found_ptr = p;
+                }
+                break;
+            } else if k == 0 {
+                break;
+            }
+        }
+        let src_probe = found_probe?;
+        if src_probe < 2 {
+            return None;
+        }
+        let src_idx = (h + src_probe) & CACHE_MASK;
+        for dst_probe in 0..2 {
+            let dst_idx = (h + dst_probe) & CACHE_MASK;
+            let dst_slot = &self.slots[dst_idx];
+            let dk = dst_slot.target.load(Ordering::Relaxed);
+            let dp = dst_slot.fn_ptr.load(Ordering::Acquire);
+            if dk == 0 || dp.is_null() {
+                continue;
+            }
+            let dh = Self::hash(dk);
+            let new_dist = src_idx.wrapping_sub(dh) & CACHE_MASK;
+            if new_dist < 8 {
+                let src_slot = &self.slots[src_idx];
+                dst_slot.target.store(target, Ordering::Relaxed);
+                dst_slot.fn_ptr.store(found_ptr, Ordering::Release);
+                src_slot.target.store(dk, Ordering::Relaxed);
+                src_slot.fn_ptr.store(dp, Ordering::Release);
+                return Some((src_probe as i32, dst_probe as i32));
+            }
+        }
+        None
+    }
+
     pub fn clear(&self) {
         for slot in self.slots.iter() {
             slot.fn_ptr.store(ptr::null_mut(), Ordering::Release);
