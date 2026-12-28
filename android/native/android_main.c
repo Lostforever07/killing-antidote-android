@@ -604,8 +604,8 @@ JNIEXPORT void JNICALL Java_com_sottr_android_SottrActivity_nativeTap(JNIEnv *en
 JNIEXPORT void JNICALL Java_com_sottr_android_SottrActivity_nativeLook(JNIEnv *env, jclass cls, jfloat dx, jfloat dy)
 {
     (void)env; (void)cls;
-    int mx = (int)(dx * (float)(g_sw > 0 ? g_sw : 1280) * 1.2f);
-    int my = (int)(dy * (float)(g_sh > 0 ? g_sh : 720) * 1.2f);
+    int mx = (int)(dx * (float)(g_sw > 0 ? g_sw : 1280) * 1.85f);
+    int my = (int)(dy * (float)(g_sh > 0 ? g_sh : 720) * 1.85f);
     if (mx || my) w64_user32_raw_mouse(mx, my, 0, 0);
 }
 

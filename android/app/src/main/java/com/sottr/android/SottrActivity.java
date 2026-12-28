@@ -632,9 +632,9 @@ public class SottrActivity extends SDLActivity {
                 padView = classic;
                 touchView = classic;
             } else {
-                NativePadView nativePad = new NativePadView(this);
-                padView = nativePad;
-                touchView = nativePad;
+                TkaTouchView tkaPad = new TkaTouchView(this);
+                padView = tkaPad;
+                touchView = tkaPad;
             }
             touchLog("[touch] " + NativePadView.MARKER + " layout=" + touchLayout
                     + " state=" + padView.stateName());

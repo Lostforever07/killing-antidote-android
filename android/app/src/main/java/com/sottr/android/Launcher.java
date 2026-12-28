@@ -325,6 +325,10 @@ public class Launcher extends Activity {
             if (GameImporter.installed(cf)) return cf;
         }
         File extRoot = ensureExternalRoot();
+        File dlTka1 = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "The Killing Antidote");
+        if (GameImporter.installed(dlTka1)) return dlTka1;
+        File dlTka2 = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "TheKillingAntidote");
+        if (GameImporter.installed(dlTka2)) return dlTka2;
         File extGame = new File(extRoot, "Game");
         if (GameImporter.installed(extGame)) return extGame;
         if (GameImporter.installed(extRoot)) return extRoot;
