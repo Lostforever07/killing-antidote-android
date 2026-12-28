@@ -768,21 +768,14 @@ public class SottrActivity extends SDLActivity {
         String grassMode = prefs.getString(Launcher.PREF_GRASS_MODE, "off");
         if (!"off".equals(grassMode) && !"50".equals(grassMode) && !"100".equals(grassMode)) grassMode = "off";
         nativeSetenv("W64_GRASS_MODE", grassMode);
-        String clothOff = prefs.getString(Launcher.PREF_CLOTH_OFF, "0");
-        nativeSetenv("W64_CLOTH_OFF", "1".equals(clothOff) ? "1" : "0");
+        /* TKA requires cloth physics ON (hair) and W64_LOW_TEX=0 (skin/hair LUTs). */
+        nativeSetenv("W64_CLOTH_OFF", "0");
         String texQual = prefs.getString(Launcher.PREF_TEX_QUAL, "high");
-        if (texQual == null || texQual.isEmpty()) texQual = "ultralow";
-        String defBias = "potato".equals(texQual) ? "4.0"
-                : ("ultralow".equals(texQual) ? "3.0"
-                : ("low".equals(texQual) ? "2.0"
-                : ("medium".equals(texQual) ? "1.0" : "0.0")));
-        String defCap = "potato".equals(texQual) ? "64"
-                : ("ultralow".equals(texQual) ? "128"
-                : ("low".equals(texQual) ? "256" : "0"));
-        String lowTex = prefs.getString(Launcher.PREF_LOW_TEX, defCap);
-        nativeSetenv("W64_LOW_TEX", lowTex != null ? lowTex : defCap);
-        String mipBias = prefs.getString(Launcher.PREF_MIP_LOD_BIAS, defBias);
-        nativeSetenv("W64_MIP_LOD_BIAS", mipBias != null ? mipBias : defBias);
+        if (!"low".equals(texQual) && !"medium".equals(texQual)) texQual = "high";
+        String defBias = "low".equals(texQual) ? "1.5"
+                : ("medium".equals(texQual) ? "1.0" : "0.0");
+        nativeSetenv("W64_LOW_TEX", "0");
+        nativeSetenv("W64_MIP_LOD_BIAS", defBias);
         nativeSetenv("W64_GFX_TEX_QUAL", texQual);
         String colorGrade = prefs.getString(Launcher.PREF_COLOR_GRADE, "off");
         nativeSetenv("SOTTR_COLOR_GRADE", "vivid".equals(colorGrade) ? "vivid" : "off");

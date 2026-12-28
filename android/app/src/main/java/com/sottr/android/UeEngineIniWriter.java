@@ -32,7 +32,7 @@ final class UeEngineIniWriter {
         if (preset == null) preset = "low";
 
         // Core toggles
-        boolean clothOff = "1".equals(prefs.getString(Launcher.PREF_CLOTH_OFF, "0"));
+        boolean clothOff = false; // TKA hair mesh requires p.ClothPhysics=1
         boolean aoOff = prefs.getBoolean(Launcher.PREF_GFX_AO_OFF, "low".equals(preset));
         boolean volOff = prefs.getBoolean(Launcher.PREF_GFX_VOL_OFF, "low".equals(preset));
         boolean ssrOff = prefs.getBoolean(Launcher.PREF_GFX_SSR_OFF, "low".equals(preset));

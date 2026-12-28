@@ -1869,34 +1869,30 @@ public class Launcher extends Activity {
             () -> {
                 SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
                 String q = sp.getString(PREF_TEX_QUAL, "high");
-                if ("potato".equals(q)) return "Potato (64px)";
-                if ("ultralow".equals(q)) return "Ultra Low (128px)";
-                if ("low".equals(q)) return "Low (256px)";
-                if ("medium".equals(q)) return "Medium";
-                if ("high".equals(q)) return "High (Native)";
-                return "Ultra Low (128px)";
+                if ("low".equals(q)) return "Low (Mip bias 1.5)";
+                if ("medium".equals(q)) return "Medium (Mip bias 1.0)";
+                return "High (Native)";
             },
-            "Sets DXVK mip bias + texture cap together (cuts VRAM bandwidth while keeping UI sharp).",
-            () -> showRadioDialog("Texture quality",
-                new String[]{"Potato (64px - max speed)", "Ultra Low (128px - recommended)", "Low (256px)", "Medium", "High (Native)"},
-                new String[]{"potato", "ultralow", "low", "medium", "high"},
-                getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_TEX_QUAL, "high"),
-                val -> {
-                    String bias = "potato".equals(val) ? "4.0"
-                            : ("ultralow".equals(val) ? "3.0"
-                            : ("low".equals(val) ? "2.0"
-                            : ("medium".equals(val) ? "1.0" : "0.0")));
-                    String cap = "potato".equals(val) ? "64"
-                            : ("ultralow".equals(val) ? "128"
-                            : ("low".equals(val) ? "256" : "0"));
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                        .putString(PREF_TEX_QUAL, val)
-                        .putString(PREF_MIP_LOD_BIAS, bias)
-                        .putString(PREF_LOW_TEX, cap)
-                        .apply();
-                    updateSettingButtons();
-                    refreshUiRows();
-                }));
+            "Adjusts UE4 texture pool and mip bias safely without breaking character skin.",
+            () -> {
+                String cur = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_TEX_QUAL, "high");
+                if (!"low".equals(cur) && !"medium".equals(cur)) cur = "high";
+                showRadioDialog("Texture quality",
+                    new String[]{"High (Native - Recommended)", "Medium (Balanced)", "Low (Lower VRAM)"},
+                    new String[]{"high", "medium", "low"},
+                    cur,
+                    val -> {
+                        String bias = "low".equals(val) ? "1.5"
+                                : ("medium".equals(val) ? "1.0" : "0.0");
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                            .putString(PREF_TEX_QUAL, val)
+                            .putString(PREF_MIP_LOD_BIAS, bias)
+                            .putString(PREF_LOW_TEX, "0")
+                            .apply();
+                        updateSettingButtons();
+                        refreshUiRows();
+                    });
+            });
 
         addSettingRow(picCard, "Color grading",
             () -> {
@@ -2043,35 +2039,8 @@ public class Launcher extends Activity {
 
         /* CPU speed (TSO) UI removed: hard-locked to Balanced (t2/t2+) in SottrActivity. */
 
-        addSettingRow(spdCard, "Grass density",
-            () -> {
-                String g = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_GRASS_MODE, "off");
-                if ("off".equals(g)) return "Off (Fastest)";
-                if ("50".equals(g)) return "50% (Balanced)";
-                return "100% (Default)";
-            },
-            "Controls UE4 foliage and grass density for higher FPS. Applies on next launch.",
-            () -> showRadioDialog("Grass density",
-                new String[]{"Off (Fastest - no grass)", "50% (Balanced - half grass)", "100% (Default - full grass)"},
-                new String[]{"off", "50", "100"},
-                getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_GRASS_MODE, "off"),
-                val -> {
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_GRASS_MODE, val).apply();
-                    refreshUiRows();
-                }));
-
-        addSettingRow(spdCard, "Cloth physics",
-            () -> "1".equals(getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_CLOTH_OFF, "0"))
-                ? "Off (Fastest)" : "On (Default)",
-            "Disables UE4 cloth physics (p.ClothPhysics=0) for higher CPU FPS.",
-            () -> showRadioDialog("Cloth physics",
-                new String[]{"Off (Fastest - no cloth sim)", "On (Default)"},
-                new String[]{"1", "0"},
-                getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_CLOTH_OFF, "0"),
-                val -> {
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_CLOTH_OFF, val).apply();
-                    refreshUiRows();
-                }));
+        /* Grass density and Cloth physics UI removed for TKA:
+         * indoor setting + disabling p.ClothPhysics breaks Jodi's hair mesh. */
 
 
 
