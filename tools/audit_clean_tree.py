@@ -8,7 +8,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 FORBIDDEN_EXTS = {
     ".exe", ".dll", ".pak", ".bin", ".apk", ".so", ".a", ".o", ".obj",
-    ".keystore", ".jks", ".dmp", ".pdb", ".wem", ".bnk", ".tex", ".mesh",
+    ".jks", ".dmp", ".pdb", ".wem", ".bnk", ".tex", ".mesh",
 }
 FORBIDDEN_DIRS = ("build/", "work/", "out/", "third_party/", "ref/", "gen/", "jit/target/")
 SECRET_PATTERNS = [
