@@ -1748,8 +1748,8 @@ public class Launcher extends Activity {
             logoIv.setScaleType(ImageView.ScaleType.FIT_START);
             int lw = Math.min(u(560), Math.round(screenW * 0.30f));
             int lh = Math.min(u(220), Math.max(u(125), Math.round(lw * (logoBmp.getHeight() / (float) logoBmp.getWidth()))));
-            place(home, logoIv, contentX + u(42), u(20), lw, lh);
-            menuStartY = u(20) + lh + u(16);
+            place(home, logoIv, contentX + u(42), u(36), lw, lh);
+            menuStartY = u(36) + lh + u(68);
         } else {
             TextView homeTitle = uiText(88, GOLD);
             homeTitle.setText("THE KILLING ANTIDOTE");
