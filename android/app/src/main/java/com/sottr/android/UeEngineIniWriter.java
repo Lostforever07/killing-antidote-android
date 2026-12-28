@@ -115,13 +115,16 @@ final class UeEngineIniWriter {
         eng.append("r.SSR.Quality=").append(ssrOff ? 0 : 1).append('\n');
         eng.append(String.format(Locale.US, "r.ViewDistanceScale=%.2f\n", viewDist));
         eng.append(String.format(Locale.US, "foliage.LODDistanceScale=%.2f\n", foliageDist));
+        boolean foliageOff = "off".equals(grassMode);
+        eng.append("foliage.DensityScale=").append(foliageOff ? "0.0" : "1.0").append('\n');
+        eng.append("grass.DensityScale=").append(foliageOff ? "0.0" : "1.0").append('\n');
         eng.append(String.format(Locale.US, "r.StaticMeshLODDistanceScale=%.2f\n", meshLodScale));
         eng.append("r.Shadow.MaxResolution=").append(shadowRes).append('\n');
         eng.append("r.Shadow.CSM.MaxCascades=").append(shadowCascades).append('\n');
         eng.append("r.Shadow.CSM.TransitionScale=1.0\n");
         eng.append("r.Shadow.RadiusThreshold=0.04\n");
         eng.append("r.ShadowQuality=").append(shadowQual).append('\n');
-        eng.append("r.BloomQuality=").append(bloomHigh ? 3 : (isCustom ? 0 : 1)).append('\n');
+        eng.append("r.BloomQuality=").append(bloomHigh ? 3 : 0).append('\n');
         eng.append("r.MotionBlurQuality=").append(motionBlur ? 3 : 0).append('\n');
         eng.append("r.DepthOfFieldQuality=").append(dof ? 2 : 0).append('\n');
         eng.append("r.PostProcessAAQuality=").append(aaQual).append('\n');
@@ -134,10 +137,18 @@ final class UeEngineIniWriter {
         // Hard-disable NVIDIA DLSS / Streamline on Adreno/Turnip
         eng.append("r.NGX.DLSS.Enable=0\n");
         eng.append("r.Streamline.DLSSG.Enable=0\n");
+        // Prevent double-upscaling when Launcher SGSR1 / FSR1 is active
+        boolean launcherUpscaleOn = !"off".equals(Launcher.upscaleMode(prefs));
+        if (launcherUpscaleOn) {
+            eng.append("r.FidelityFX.FSR2.Enabled=0\n");
+        }
         eng.append("r.D3D11.UseAllowTearing=0\n");
         eng.append('\n');
         eng.append("[/Script/Engine.RendererSettings]\n");
         eng.append("r.NGX.DLSS.Enable=0\n");
+        if (launcherUpscaleOn) {
+            eng.append("r.FidelityFX.FSR2.Enabled=0\n");
+        }
         eng.append("r.DefaultFeature.MotionBlur=").append(motionBlur ? "True" : "False").append('\n');
         eng.append("r.DefaultFeature.AmbientOcclusion=").append(aoOff ? "False" : "True").append('\n');
 

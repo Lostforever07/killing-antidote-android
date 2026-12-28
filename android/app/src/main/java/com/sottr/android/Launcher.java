@@ -2000,7 +2000,7 @@ public class Launcher extends Activity {
         addSettingRow(spdCard, "Graphics Settings",
             () -> {
                 String pr = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_PRESET, defaultPreset());
-                if ("custom".equals(pr)) return "Custom (13 engine sliders)";
+                if ("custom".equals(pr)) return "Custom (12 UE4 toggles)";
                 if ("max".equals(pr)) return "Max";
                 if ("high".equals(pr) || "original".equals(pr)) return "Original (High)";
                 if ("balanced".equals(pr)) return "Balanced";
@@ -2023,6 +2023,24 @@ public class Launcher extends Activity {
                         updateSettingButtons();
                         refreshUiRows();
                     }
+                }));
+
+        addSettingRow(spdCard, "Anti-aliasing",
+            () -> {
+                String a = aaMode(getSharedPreferences(PREFS, MODE_PRIVATE));
+                if ("off".equals(a)) return "Off (Fastest)";
+                if ("smaa".equals(a)) return "FXAA (Fast)";
+                return "TAA (Smooth)";
+            },
+            "UE4 anti-aliasing method (Off, FXAA, or TAA). Applies on next launch.",
+            () -> showRadioDialog("Anti-aliasing",
+                new String[]{"Off (Fastest)", "FXAA (Fast)", "TAA (Smooth)"},
+                new String[]{"off", "smaa", "taa"},
+                aaMode(getSharedPreferences(PREFS, MODE_PRIVATE)),
+                val -> {
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_AA, val).apply();
+                    updateSettingButtons();
+                    refreshUiRows();
                 }));
 
         addSettingRow(spdCard, "Frame rate cap",
