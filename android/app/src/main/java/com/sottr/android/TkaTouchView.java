@@ -54,11 +54,13 @@ final class TkaTouchView extends View implements TouchOverlay {
     private static final int LT         = 1 << 16;
     private static final int RT         = 1 << 17;
 
-    // Touch-drag -> XInput Right Stick velocity tuning
-    private static final float LOOK_VEL_X = 0.72f;
-    private static final float LOOK_VEL_Y = 0.58f;
-    private static final float RS_DEADZONE_FLOOR = 0.26f;
-    private static final long  LOOK_IDLE_STOP_MS = 36L;
+    // PUBG / CODM / Blood Strike style touch-drag -> XInput Right Stick tuning
+    // High base speed + live camera_sens_pct multiplier + precision curve + flick boost
+    private static final float LOOK_VEL_X = 3.20f;
+    private static final float LOOK_VEL_Y = 2.40f;
+    private static final float RS_DEADZONE_FLOOR = 0.28f;
+    private static final long  LOOK_IDLE_STOP_MS = 24L;
+    private float cameraSens = 1.0f;
 
     private static final class Btn {
         final String label;
@@ -447,22 +449,39 @@ final class TkaTouchView extends View implements TouchOverlay {
         } catch (Throwable ignored) { }
     }
 
-    private static float applyDeadzoneBypass(float v) {
+    private void refreshCameraSens() {
+        try {
+            int pct = getContext().getSharedPreferences(Launcher.PREFS, Context.MODE_PRIVATE)
+                    .getInt("camera_sens_pct", 100);
+            cameraSens = Math.max(0.25f, Math.min(3.0f, pct / 100f));
+        } catch (Throwable ignored) {
+            cameraSens = 1.0f;
+        }
+    }
+
+    private static float shapeLookCurve(float v) {
         float av = Math.abs(v);
-        if (av < 0.015f) return 0f;
-        float mapped = RS_DEADZONE_FLOOR + (1f - RS_DEADZONE_FLOOR) * Math.min(1f, av);
+        if (av < 0.012f) return 0f;
+        // Gentle sub-linear micro-aim precision + fast-flick boost (PUBG/CODM feel)
+        float curved = av <= 0.45f
+                ? (float) Math.pow(av / 0.45f, 1.15f) * 0.55f
+                : 0.55f + Math.min(1f, (av - 0.45f) / 0.55f) * 0.45f;
+        float mapped = RS_DEADZONE_FLOOR + (1f - RS_DEADZONE_FLOOR) * Math.min(1f, curved);
         return v > 0f ? mapped : -mapped;
     }
 
     private void applyLookDelta(float dx, float dy, long dtMs, int w, int h) {
         if (w <= 0 || h <= 0) return;
-        float dtSec = Math.max(0.008f, Math.min(0.045f, dtMs / 1000f));
-        float vx = (dx / (float) w) / dtSec * LOOK_VEL_X;
-        float vy = (-dy / (float) h) / dtSec * LOOK_VEL_Y; // XInput +Y = look up
-        float tx = applyDeadzoneBypass(Math.max(-1f, Math.min(1f, vx)));
-        float ty = applyDeadzoneBypass(Math.max(-1f, Math.min(1f, vy)));
-        rx = rx * 0.30f + tx * 0.70f;
-        ry = ry * 0.30f + ty * 0.70f;
+        float dtSec = Math.max(0.008f, Math.min(0.040f, dtMs / 1000f));
+        float normVx = (dx / (float) w) / dtSec;
+        float normVy = (-dy / (float) h) / dtSec; // XInput +Y = look up
+        float speed = (float) Math.hypot(normVx, normVy);
+        // Subtle flick acceleration for quick 180-degree turns
+        float accel = speed > 0.65f ? Math.min(1.65f, 1.0f + (speed - 0.65f) * 0.55f) : 1.0f;
+        float vx = normVx * LOOK_VEL_X * cameraSens * accel;
+        float vy = normVy * LOOK_VEL_Y * cameraSens * accel;
+        rx = shapeLookCurve(Math.max(-1f, Math.min(1f, vx)));
+        ry = shapeLookCurve(Math.max(-1f, Math.min(1f, vy)));
         lastLookMoveMs = SystemClock.uptimeMillis();
         removeCallbacks(stopLookRunnable);
         postDelayed(stopLookRunnable, LOOK_IDLE_STOP_MS);
@@ -566,12 +585,14 @@ final class TkaTouchView extends View implements TouchOverlay {
                     ptrBtn.put(pid, hit);
                     publishPad();
                     if (hit.dragLook) {
+                        refreshCameraSens();
                         ptrLook.put(pid, new float[]{x, y});
                 ptrLookTime.put(pid, now);
                     }
                     invalidate();
                     return true;
                 }
+                refreshCameraSens();
                 ptrLook.put(pid, new float[]{x, y});
                 ptrLookTime.put(pid, now);
                 ptrTap.put(pid, new float[]{x, y, 0f});

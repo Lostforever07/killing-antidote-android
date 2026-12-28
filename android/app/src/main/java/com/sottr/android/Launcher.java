@@ -651,7 +651,8 @@ public class Launcher extends Activity {
         for (VulkanDriverManager.CustomDriver d : VulkanDriverManager.list(this)) {
             modes.add("custom:" + d.id);
         }
-        String cur = p.getString(VulkanDriverManager.PREF_DRIVER_MODE, "auto");
+        String cur = p.getString(VulkanDriverManager.PREF_DRIVER_MODE, "system");
+        if ("auto".equals(cur)) cur = "system";
         int idx = Math.max(0, modes.indexOf(cur));
         String next = modes.get((idx + dir + modes.size()) % modes.size());
         p.edit().putString(VulkanDriverManager.PREF_DRIVER_MODE, next).apply();
@@ -899,10 +900,10 @@ public class Launcher extends Activity {
     // real UI: one bundled OFL font (Noto Sans SemiBold) for every
     // launcher label, chamfered teal glass rows, gold value pills and a
     // moving gold focus glow shared by touch and gamepad.
-    private static final int GOLD = Color.rgb(255, 190, 82);
+    private static final int GOLD = Color.rgb(245, 247, 250);
     private static final int CYAN = Color.rgb(242, 236, 224);
-    private static final int CREAM = Color.rgb(243, 236, 222);
-    private static final int CREAM_DIM = Color.rgb(196, 186, 172);
+    private static final int CREAM = Color.rgb(238, 241, 245);
+    private static final int CREAM_DIM = Color.rgb(172, 178, 186);
     private static final int SCREEN_HOME = 0, SCREEN_GRAPHICS = 1, SCREEN_EFFECTS = 2, SCREEN_PERFORMANCE = 3, SCREEN_CONTROLS = 4, SCREEN_OPTIONS = 5, SCREEN_MODS = 6;
 
     /** Design units: the approved art is 1280 px tall, so every launcher
@@ -993,7 +994,7 @@ public class Launcher extends Activity {
                     brush.close();
                     p.setStyle(Paint.Style.FILL);
                     p.setShader(new LinearGradient(0, 0, w, 0,
-                            new int[]{Color.argb(235, 218, 92, 22), Color.argb(220, 180, 62, 14), Color.argb(0, 140, 38, 8)},
+                            new int[]{Color.argb(115, 255, 255, 255), Color.argb(55, 210, 218, 228), Color.argb(0, 255, 255, 255)},
                             new float[]{0f, 0.72f, 1f}, Shader.TileMode.CLAMP));
                     cv.drawPath(brush, p);
                     p.setShader(null);
@@ -1010,16 +1011,16 @@ public class Launcher extends Activity {
                 android.graphics.RectF rr = new android.graphics.RectF(inset, inset, w - inset, h - inset);
                 float rad = u(14);
                 p.setStyle(Paint.Style.FILL);
-                int top = on ? Color.argb(235, 168, 76, 22)
-                        : isEnabled() ? Color.argb(215, 24, 26, 34) : Color.argb(160, 18, 19, 24);
-                int bot = on ? Color.argb(235, 108, 44, 12)
-                        : isEnabled() ? Color.argb(220, 16, 18, 24) : Color.argb(165, 14, 15, 20);
+                int top = on ? Color.argb(185, 72, 78, 88)
+                        : isEnabled() ? Color.argb(128, 18, 20, 26) : Color.argb(85, 14, 16, 20);
+                int bot = on ? Color.argb(185, 42, 46, 54)
+                        : isEnabled() ? Color.argb(138, 12, 14, 18) : Color.argb(95, 10, 12, 16);
                 p.setShader(new LinearGradient(0, 0, 0, h, top, bot, Shader.TileMode.CLAMP));
                 cv.drawRoundRect(rr, rad, rad, p);
                 p.setShader(null);
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(u(on ? 3f : 1.6f));
-                p.setColor(on ? GOLD : Color.argb(65, 225, 185, 110));
+                p.setColor(on ? Color.argb(230, 245, 247, 250) : Color.argb(58, 255, 255, 255));
                 cv.drawRoundRect(rr, rad, rad, p);
             }
 
@@ -1032,14 +1033,14 @@ public class Launcher extends Activity {
                 rightLimit = w - u(78);
             }
             if (style == MENU) {
-                Paint tp = uiPaint(78, on ? Color.rgb(255, 226, 160) : CYAN);
+                Paint tp = uiPaint(78, on ? Color.WHITE : Color.rgb(220, 224, 230));
                 tp.setLetterSpacing(0.04f);
                 tp.setShadowLayer(u(5), 0, u(3), Color.argb(210, 0, 0, 0));
                 float detailW = detail != null ? w * 0.34f : 0;
                 fitText(tp, label, rightLimit - textX - detailW, 30);
                 cv.drawText(label, textX, h / 2f + tp.getTextSize() * 0.36f, tp);
                 if (detail != null) {
-                    Paint dp2 = uiPaint(22, on ? Color.rgb(255, 220, 170) : CREAM_DIM);
+                    Paint dp2 = uiPaint(22, on ? Color.rgb(235, 238, 242) : CREAM_DIM);
                     dp2.setTextAlign(Paint.Align.RIGHT);
                     fitText(dp2, detail, w * 0.36f, 15);
                     cv.drawText(detail, w - u(42), h / 2f + u(8), dp2);
@@ -1047,13 +1048,13 @@ public class Launcher extends Activity {
                 return;
             }
             Paint tp = uiPaint(31, !isEnabled() ? CREAM_DIM
-                    : on ? Color.rgb(255, 232, 190) : Color.rgb(242, 236, 224));
+                    : on ? Color.WHITE : Color.rgb(232, 236, 240));
             tp.setShadowLayer(u(4), 0, u(2), Color.argb(200, 0, 0, 0));
             fitText(tp, label, rightLimit - textX, 19);
             boolean hasDetail = detail != null && !detail.isEmpty();
             cv.drawText(label, textX, hasDetail ? h * 0.44f : h / 2f + tp.getTextSize() * 0.36f, tp);
             if (hasDetail) {
-                Paint dp2 = uiPaint(20, on ? Color.rgb(255, 214, 160) : CREAM_DIM);
+                Paint dp2 = uiPaint(20, on ? Color.rgb(222, 226, 232) : CREAM_DIM);
                 fitText(dp2, detail, rightLimit - textX, 14);
                 cv.drawText(detail, textX, h * 0.79f, dp2);
             }
@@ -1075,7 +1076,7 @@ public class Launcher extends Activity {
             p.setShader(null);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(u(on ? 3.5f : 2.5f));
-            p.setColor(Color.rgb(255, 198, 96));
+            p.setColor(on ? Color.WHITE : Color.argb(140, 220, 226, 234));
             cv.drawPath(pill, p);
             tp.setTextAlign(Paint.Align.CENTER);
             tp.setShadowLayer(u(3), 0, u(2), Color.argb(200, 0, 0, 0));
@@ -1183,7 +1184,7 @@ public class Launcher extends Activity {
             p.setShader(null);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(u(touchBackPressed ? 4.5f : 3.5f));
-            p.setColor(Color.rgb(255, 198, 96));
+            p.setColor(on ? Color.WHITE : Color.argb(140, 220, 226, 234));
             cv.drawPath(btn, p);
             // Back arrow sign, drawn (never a font-glyph gamble).
             Paint ap = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1652,7 +1653,7 @@ public class Launcher extends Activity {
             VulkanDriverManager.CustomDriver cd = VulkanDriverManager.findSelected(this, p);
             if (cd != null) {
                 VulkanDriverManager.remove(this, cd.id);
-                p.edit().putString(VulkanDriverManager.PREF_DRIVER_MODE, "auto").apply();
+                p.edit().putString(VulkanDriverManager.PREF_DRIVER_MODE, "system").apply();
                 updateSettingButtons();
                 showStatus(R.string.drv_removed);
             }
@@ -1746,10 +1747,10 @@ public class Launcher extends Activity {
             ImageView logoIv = new ImageView(this);
             logoIv.setImageBitmap(logoBmp);
             logoIv.setScaleType(ImageView.ScaleType.FIT_START);
-            int lw = Math.min(u(560), Math.round(screenW * 0.30f));
-            int lh = Math.min(u(220), Math.max(u(125), Math.round(lw * (logoBmp.getHeight() / (float) logoBmp.getWidth()))));
-            place(home, logoIv, contentX + u(42), u(36), lw, lh);
-            menuStartY = u(36) + lh + u(68);
+            int lw = Math.min(u(740), Math.round(screenW * 0.39f));
+            int lh = Math.min(u(275), Math.max(u(160), Math.round(lw * (logoBmp.getHeight() / (float) logoBmp.getWidth()))));
+            place(home, logoIv, contentX + u(24), u(28), lw, lh);
+            menuStartY = u(28) + lh + u(48);
         } else {
             TextView homeTitle = uiText(88, GOLD);
             homeTitle.setText("THE KILLING ANTIDOTE");
@@ -1817,9 +1818,9 @@ public class Launcher extends Activity {
         gfxPage.setPadding(0, u(6), 0, u(28));
 
         // Active GPU / Driver status banner pill
-        final TextView drvBanner = uiText(25, Color.rgb(230, 198, 122));
+        final TextView drvBanner = uiText(25, Color.rgb(232, 236, 242));
         drvBanner.setPadding(u(26), u(16), u(26), u(16));
-        drvBanner.setBackground(rounded(Color.argb(232, 18, 28, 25), Color.argb(115, 230, 198, 122), 14));
+        drvBanner.setBackground(rounded(Color.argb(128, 12, 14, 18), Color.argb(55, 255, 255, 255), 14));
         uiRowRefreshers.add(() -> {
             SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
             drvBanner.setText("GPU Driver:  " + driverLabel(sp));
@@ -1841,7 +1842,7 @@ public class Launcher extends Activity {
 
         // PICTURE CARD
         LinearLayout picCard = makeDarkCard(leftCol, "PICTURE");
-        addSettingRow(picCard, "Output resolution",
+        addSettingRow(picCard, "Internal resolution",
             () -> {
                 int[] panel = panelSize(this);
                 int[] rs = RenderRes.renderSize(currentResMode(getSharedPreferences(PREFS, MODE_PRIVATE)), panel[0], panel[1]);
@@ -1856,7 +1857,7 @@ public class Launcher extends Activity {
                     int[] rs = RenderRes.renderSize(modes[i], panel[0], panel[1]);
                     labels[i] = rs[0] + " x " + rs[1];
                 }
-                showRadioDialog("Output resolution", labels, modes,
+                showRadioDialog("Internal resolution", labels, modes,
                     currentResMode(getSharedPreferences(PREFS, MODE_PRIVATE)),
                     val -> {
                         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_RES, val).apply();
@@ -1869,16 +1870,16 @@ public class Launcher extends Activity {
             () -> {
                 SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
                 String q = sp.getString(PREF_TEX_QUAL, "high");
-                if ("low".equals(q)) return "Low (Mip bias 1.5)";
-                if ("medium".equals(q)) return "Medium (Mip bias 1.0)";
-                return "High (Native)";
+                if ("low".equals(q)) return "Low";
+                if ("medium".equals(q)) return "Medium";
+                return "High";
             },
-            "Adjusts UE4 texture pool and mip bias safely without breaking character skin.",
+            "Balances texture sharpness and VRAM usage safely."
             () -> {
                 String cur = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_TEX_QUAL, "high");
                 if (!"low".equals(cur) && !"medium".equals(cur)) cur = "high";
                 showRadioDialog("Texture quality",
-                    new String[]{"High (Native - Recommended)", "Medium (Balanced)", "Low (Lower VRAM)"},
+                    new String[]{"High (Recommended)", "Medium", "Low"},
                     new String[]{"high", "medium", "low"},
                     cur,
                     val -> {
@@ -2311,7 +2312,7 @@ public class Launcher extends Activity {
         LinearLayout sensCard = new LinearLayout(this);
         sensCard.setOrientation(LinearLayout.VERTICAL);
         sensCard.setPadding(u(24), u(18), u(24), u(18));
-        sensCard.setBackground(rounded(Color.argb(215, 22, 24, 34), Color.argb(90, 212, 162, 74), 12));
+        sensCard.setBackground(rounded(Color.argb(132, 12, 14, 18), Color.argb(52, 255, 255, 255), 14));
         LinearLayout sensTop = new LinearLayout(this);
         sensTop.setOrientation(LinearLayout.HORIZONTAL);
         sensTop.setGravity(Gravity.CENTER_VERTICAL);
@@ -2357,10 +2358,8 @@ public class Launcher extends Activity {
         LinearLayout optPage = new LinearLayout(this);
         optPage.setOrientation(LinearLayout.VERTICAL);
         addTwoColGrid(optPage, SCREEN_OPTIONS, new RowButton[]{
-                importBtn, packBtn,
-                modsBtn, langBtn,
-                clearJitBtn, copyLogBtn,
-                exportLogBtn
+                importBtn, langBtn,
+                clearJitBtn, exportLogBtn
         });
         addBlock(optPage, locationView, 0);
         FrameLayout options = innerScreen(SCREEN_OPTIONS, optPage, screenH, "SETTINGS");
@@ -2372,9 +2371,9 @@ public class Launcher extends Activity {
         modsPage.setOrientation(LinearLayout.VERTICAL);
         modsPage.setPadding(0, u(6), 0, u(28));
 
-        modsStatusBanner = uiText(25, Color.rgb(230, 198, 122));
+        modsStatusBanner = uiText(25, Color.rgb(232, 236, 242));
         modsStatusBanner.setPadding(u(26), u(16), u(26), u(16));
-        modsStatusBanner.setBackground(rounded(Color.argb(232, 18, 28, 25), Color.argb(115, 230, 198, 122), 14));
+        modsStatusBanner.setBackground(rounded(Color.argb(128, 12, 14, 18), Color.argb(55, 255, 255, 255), 14));
         LinearLayout.LayoutParams mbLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         mbLp.bottomMargin = u(18);
@@ -2425,7 +2424,7 @@ public class Launcher extends Activity {
         progressPanel.setOrientation(LinearLayout.VERTICAL);
         progressPanel.setPadding(u(36), u(26), u(36), u(26));
         progressPanel.setElevation(dp(14));
-        progressPanel.setBackground(rounded(Color.argb(246, 12, 24, 24), GOLD, 18));
+        progressPanel.setBackground(rounded(Color.argb(228, 14, 16, 20), Color.argb(140, 255, 255, 255), 16));
         progressPanel.setOnClickListener(v -> {
             if (importer == null) {
                 ui.removeCallbacks(hideStatus);
@@ -2604,7 +2603,7 @@ public class Launcher extends Activity {
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(rounded(Color.argb(232, 19, 29, 26), Color.argb(85, 76, 98, 88), 18));
+        card.setBackground(rounded(Color.argb(132, 12, 14, 18), Color.argb(52, 255, 255, 255), 16));
         card.setPadding(u(8), u(6), u(8), u(6));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2617,7 +2616,7 @@ public class Launcher extends Activity {
             String desc, Runnable onClick) {
         if (card.getChildCount() > 0) {
             View div = new View(this);
-            div.setBackgroundColor(Color.argb(55, 166, 179, 172));
+            div.setBackgroundColor(Color.argb(42, 255, 255, 255));
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
             dlp.leftMargin = u(20);
             dlp.rightMargin = u(20);
@@ -2636,14 +2635,14 @@ public class Launcher extends Activity {
         tvTitle.setText(title);
         texts.addView(tvTitle);
 
-        final TextView tvVal = uiText(25, Color.rgb(230, 198, 122));
+        final TextView tvVal = uiText(25, Color.rgb(218, 224, 232));
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         vlp.topMargin = u(4);
         texts.addView(tvVal, vlp);
 
         if (desc != null && !desc.isEmpty()) {
-            TextView tvDesc = uiText(21, Color.rgb(154, 169, 162));
+            TextView tvDesc = uiText(21, Color.rgb(165, 172, 182));
             tvDesc.setText(desc);
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2670,7 +2669,7 @@ public class Launcher extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(u(34), u(28), u(34), u(22));
-        box.setBackground(rounded(Color.rgb(19, 30, 27), Color.argb(120, 230, 198, 122), 20));
+        box.setBackground(rounded(Color.argb(225, 14, 16, 20), Color.argb(85, 255, 255, 255), 18));
 
         TextView tvH = uiText(34, Color.rgb(242, 237, 226));
         tvH.setTypeface(uiFont, android.graphics.Typeface.BOLD);
@@ -2691,10 +2690,10 @@ public class Launcher extends Activity {
             item.setGravity(Gravity.CENTER_VERTICAL);
             item.setPadding(u(16), u(18), u(16), u(18));
             item.setBackground(rounded(
-                sel ? Color.argb(120, 42, 62, 54) : Color.TRANSPARENT,
-                sel ? Color.argb(140, 230, 198, 122) : Color.TRANSPARENT, 12));
+                sel ? Color.argb(95, 255, 255, 255) : Color.TRANSPARENT,
+                sel ? Color.argb(175, 255, 255, 255) : Color.TRANSPARENT, 12));
 
-            TextView dot = uiText(30, sel ? Color.rgb(230, 198, 122) : Color.rgb(130, 145, 138));
+            TextView dot = uiText(30, sel ? Color.WHITE : Color.rgb(138, 146, 156));
             dot.setText(sel ? "(o)" : "( )");
             item.addView(dot);
 
@@ -2726,7 +2725,7 @@ public class Launcher extends Activity {
         cancel.setText("Cancel");
         cancel.setAllCaps(false);
         cancel.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(26));
-        cancel.setTextColor(Color.rgb(230, 198, 122));
+        cancel.setTextColor(Color.rgb(225, 230, 238));
         cancel.setBackgroundColor(Color.TRANSPARENT);
         cancel.setOnClickListener(v -> { if (holder[0] != null) holder[0].dismiss(); });
         actions.addView(cancel);
@@ -2775,7 +2774,7 @@ public class Launcher extends Activity {
             final int idx = i;
             if (i > 0) {
                 View div = new View(this);
-                div.setBackgroundColor(Color.argb(55, 166, 179, 172));
+                div.setBackgroundColor(Color.argb(42, 255, 255, 255));
                 LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
                 dlp.leftMargin = u(16);
@@ -2953,7 +2952,6 @@ public class Launcher extends Activity {
         java.util.List<VulkanDriverManager.CustomDriver> list = VulkanDriverManager.list(this);
         java.util.List<String> labels = new java.util.ArrayList<>();
         java.util.List<String> vals = new java.util.ArrayList<>();
-        labels.add("Auto (recommended)"); vals.add("auto");
         labels.add("System (phone Vulkan driver)"); vals.add("system");
         for (VulkanDriverManager.CustomDriver d : list) {
             labels.add(d.name);
@@ -2964,7 +2962,8 @@ public class Launcher extends Activity {
         if (sel != null) {
             labels.add("- Remove selected (" + sel.name + ")"); vals.add("__remove__");
         }
-        String cur = p.getString(VulkanDriverManager.PREF_DRIVER_MODE, "auto");
+        String cur = p.getString(VulkanDriverManager.PREF_DRIVER_MODE, "system");
+        if ("auto".equals(cur)) cur = "system";
         showRadioDialog("GPU driver (applies on next launch)",
             labels.toArray(new String[0]), vals.toArray(new String[0]), cur,
             val -> {
@@ -2974,7 +2973,7 @@ public class Launcher extends Activity {
                     VulkanDriverManager.CustomDriver cd = VulkanDriverManager.findSelected(this, p);
                     if (cd != null) {
                         VulkanDriverManager.remove(this, cd.id);
-                        p.edit().putString(VulkanDriverManager.PREF_DRIVER_MODE, "auto").apply();
+                        p.edit().putString(VulkanDriverManager.PREF_DRIVER_MODE, "system").apply();
                         updateSettingButtons();
                         refreshUiRows();
                     }
@@ -3019,7 +3018,7 @@ public class Launcher extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(u(34), u(24), u(34), u(18));
-        box.setBackground(rounded(Color.rgb(19, 30, 27), Color.argb(120, 230, 198, 122), 20));
+        box.setBackground(rounded(Color.argb(225, 14, 16, 20), Color.argb(85, 255, 255, 255), 18));
 
         TextView tvH = uiText(32, Color.rgb(242, 237, 226));
         tvH.setTypeface(uiFont, android.graphics.Typeface.BOLD);
@@ -3257,7 +3256,7 @@ public class Launcher extends Activity {
             if (isErr) {
                 progressPanel.setBackground(rounded(Color.argb(248, 38, 14, 14), Color.rgb(235, 102, 92), 18));
             } else {
-                progressPanel.setBackground(rounded(Color.argb(246, 12, 24, 24), GOLD, 18));
+                progressPanel.setBackground(rounded(Color.argb(228, 14, 16, 20), Color.argb(140, 255, 255, 255), 16));
             }
             progressPanel.setVisibility(View.VISIBLE);
             progressPanel.bringToFront();
