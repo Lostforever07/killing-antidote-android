@@ -893,6 +893,8 @@ int w64_load(const char *gamedir)
 
 #ifdef __GNUC__
 extern uint64_t hp_native_present_count(void) __attribute__((weak));
+extern uint32_t w64_last_dispatch_msg __attribute__((weak));
+extern uint64_t w64_dispatch_count __attribute__((weak));
 #endif
 
 static void *stall_watchdog(void *arg)
@@ -917,8 +919,10 @@ static void *stall_watchdog(void *arg)
         if ((stall_s == 20 || stall_s == 40 || stall_s == 60) && dumps < 3) {
             dumps++;
             pthread_mutex_lock(&g_slot_mu);
-            w64_log_error("[stall] %ds stuck at presents=%llu (%d live threads)",
-                          stall_s, (unsigned long long)p, g_live_threads);
+            uint32_t lmsg = (&w64_last_dispatch_msg) ? __atomic_load_n(&w64_last_dispatch_msg, __ATOMIC_RELAXED) : 0;
+            uint64_t dcnt = (&w64_dispatch_count) ? __atomic_load_n(&w64_dispatch_count, __ATOMIC_RELAXED) : 0;
+            w64_log_error("[stall] %ds stuck at presents=%llu (%d live threads, last_msg=%#x dispatches=%llu)",
+                          stall_s, (unsigned long long)p, g_live_threads, lmsg, (unsigned long long)dcnt);
             for (int i = 0; i < g_nthreads; i++) {
                 treg_t *t = &g_threads[i];
                 CPU *c = t->c;

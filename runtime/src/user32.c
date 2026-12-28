@@ -480,8 +480,17 @@ static void pump_ui_if_owner(uint32_t my_tid)
     uint64_t now = w64_now_ns();
     for (int i = 0; i < 32; i++)
         if (g_timers[i].used && now >= g_timers[i].next_ns) {
-            g_timers[i].next_ns = now + (uint64_t)g_timers[i].ms * 1000000ull;
-            q_post(g_timers[i].hwnd, 0x0113 /* WM_TIMER */, g_timers[i].id, g_timers[i].proc);
+            /* Coalesce WM_TIMER like Win32: never queue a duplicate for the same (hwnd, id). */
+            int dup = 0;
+            pthread_mutex_lock(&g_qmu);
+            for (int k = 0; k < g_qn; k++) {
+                qmsg_t *q = &g_q[(g_qh + k) % Q_CAP];
+                if (q->msg == 0x0113 && q->hwnd == g_timers[i].hwnd && q->wp == g_timers[i].id) { dup = 1; break; }
+            }
+            pthread_mutex_unlock(&g_qmu);
+            uint32_t ms = g_timers[i].ms < 10 ? 10 : g_timers[i].ms;
+            g_timers[i].next_ns = now + (uint64_t)ms * 1000000ull;
+            if (!dup) q_post(g_timers[i].hwnd, 0x0113 /* WM_TIMER */, g_timers[i].id, g_timers[i].proc);
         }
 }
 static int q_matches_tid(const qmsg_t *q, uint32_t my_tid)
@@ -649,19 +658,36 @@ static void TranslateMessage_(CPU *c)
     RET(1);
 }
 static int input_log(void) { static int v = -1; if (v < 0) v = getenv("W64_INPUT_LOG") != NULL; return v; }
+uint32_t w64_last_dispatch_msg;
+uint64_t w64_dispatch_count;
+
 static void DispatchMessageW_(CPU *c)
 {
     uint64_t p = A(0);
     uint64_t hwnd = rd64(p), wp = rd64(p + 16), lp = rd64(p + 24);
     uint32_t msg = rd32(p + 8);
+    __atomic_store_n(&w64_last_dispatch_msg, msg, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&w64_dispatch_count, 1, __ATOMIC_RELAXED);
     { static unsigned nlog;
       int enter_esc = msg == 0x0100 && (wp == 0x0D || wp == 0x1B);
       if (enter_esc && wp == 0x0D) g_enter_dispatched++;
       if (enter_esc || ((msg == 0x00FF || (msg >= 0x0100 && msg <= 0x0102)) && nlog++ < 100))
         w64_log("[u32-msg] dispatch hwnd=%#llx msg=%#x wp=%#llx tid=%#x proc=%#llx", (unsigned long long)hwnd, msg, (unsigned long long)wp, (uint32_t)w64_thread_id(),
                 (unsigned long long)(wnd(hwnd) ? wnd(hwnd)->wndproc : 0)); }
-    if (msg == 0x0113 && lp) RET(w64_call(c, lp, 4, hwnd, (uint64_t)msg, wp, (uint64_t)now_ms()));   /* TIMERPROC */
-    RET(call_proc(c, wnd(hwnd), msg, wp, lp));
+    uint64_t r;
+    if (msg == 0x0113 && lp) r = w64_call(c, lp, 4, hwnd, (uint64_t)msg, wp, (uint64_t)now_ms());   /* TIMERPROC */
+    else r = call_proc(c, wnd(hwnd), msg, wp, lp);
+    /* Re-arm WM_TIMER after handler returns so a slow WndProc cannot trap while(PeekMessage) forever. */
+    if (msg == 0x0113) {
+        uint64_t done = w64_now_ns();
+        for (int i = 0; i < 32; i++)
+            if (g_timers[i].used && g_timers[i].hwnd == hwnd && g_timers[i].id == wp) {
+                uint32_t ms = g_timers[i].ms < 10 ? 10 : g_timers[i].ms;
+                g_timers[i].next_ns = done + (uint64_t)ms * 1000000ull;
+                break;
+            }
+    }
+    RET(r);
 }
 static void SendMessageW_(CPU *c) { RET(call_proc(c, wnd(A(0)), AU(1), A(2), A(3))); }
 static void SendMessageTimeoutA_(CPU *c) { uint64_t r = call_proc(c, wnd(A(0)), AU(1), A(2), A(3)); if (w64_arg(c, 6)) wr64(w64_arg(c, 6), r); RET(1); }
@@ -803,9 +829,13 @@ static void wsprintfW_(CPU *c)
 }
 static void SetTimer_(CPU *c)
 {
+    /* Win32 clamps uElapse to [USER_TIMER_MINIMUM (10 ms), USER_TIMER_MAXIMUM]. */
+    uint32_t ms = AU(2);
+    if (ms < 10) ms = 10;
+    if (ms > 0x7FFFFFFFu) ms = 0x7FFFFFFFu;
     for (int i = 0; i < 32; i++)
         if (!g_timers[i].used || (g_timers[i].hwnd == A(0) && g_timers[i].id == A(1))) {
-            g_timers[i] = (wtimer_t){ A(0), A(1) ? A(1) : (uint64_t)(i + 1), A(3), AU(2), w64_now_ns() + (uint64_t)AU(2) * 1000000ull, 1 };
+            g_timers[i] = (wtimer_t){ A(0), A(1) ? A(1) : (uint64_t)(i + 1), A(3), ms, w64_now_ns() + (uint64_t)ms * 1000000ull, 1 };
             RET(g_timers[i].id);
         }
     RET(0);
