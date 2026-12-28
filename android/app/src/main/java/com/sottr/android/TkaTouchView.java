@@ -501,17 +501,19 @@ final class TkaTouchView extends View implements TouchOverlay {
         return true;
     }
 
-    @Override public void refreshGamepadVisibility() {
+    @Override public void setHiddenForGamepad(boolean hidden, String why) {
         if (editMode) return;
-        boolean hasPad = PadView.hidesTouch();
-        hiddenForGamepad = hasPad;
-        setVisibility(hasPad ? GONE : VISIBLE);
-        if (hasPad) {
-            releaseStick();
-            for (Btn b : ptrBtn.values()) emitButton(b, false);
-            ptrBtn.clear();
-            ptrLook.clear();
-        }
+        hiddenForGamepad = hidden;
+        setVisibility(hidden ? GONE : VISIBLE);
+        if (hidden) clearInput(why);
+    }
+
+    @Override public void clearInput(String why) {
+        releaseStick();
+        for (Btn b : ptrBtn.values()) emitButton(b, false);
+        ptrBtn.clear();
+        ptrLook.clear();
+        invalidate();
     }
 
     @Override public String stateName() {
