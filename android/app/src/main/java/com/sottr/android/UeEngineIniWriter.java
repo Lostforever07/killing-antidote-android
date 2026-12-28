@@ -168,15 +168,15 @@ final class UeEngineIniWriter {
             eng.append("r.LightMaxDrawDistanceScale=0.6\n");
         }
         // Build #24: OLED / Filmic clarity filter (crisp contrast + zero chromatic aberration)
-        eng.append("r.Color.Min=-0.004\n");
-        eng.append("r.Color.Mid=0.49\n");
-        eng.append("r.Color.Max=1.02\n");
+        eng.append("r.Color.Min=-0.002\n");
+        eng.append("r.Color.Mid=0.495\n");
+        eng.append("r.Color.Max=1.01\n");
         eng.append("r.TonemapperFilm=1\n");
         eng.append("r.Tonemapper.GrainQuantization=0\n");
         eng.append("r.SceneColorFringeQuality=0\n");
         eng.append("r.TemporalAACurrentFrameWeight=0.2\n");
         eng.append("r.TemporalAASamples=4\n");
-        eng.append("r.ToneMapper.Sharpen=0.8\n");
+        eng.append("r.ToneMapper.Sharpen=0.5\n");
         eng.append("r.MotionBlurQuality=").append(motionBlur ? 3 : 0).append('\n');
         eng.append("r.DepthOfFieldQuality=").append(dof ? 2 : 0).append('\n');
         eng.append("r.PostProcessAAQuality=").append(aaQual).append('\n');

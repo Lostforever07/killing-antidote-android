@@ -1495,7 +1495,7 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                                     long best_alt = -1, best_alt_cur = 0;
                                     unsigned long um_t = 0;
                                     if (const char* e_um = getenv("W64_CPU_MASK")) {
-                                        if (e_um[0] && !(e_um[0] == '0' && e_um[1] == ' ')) um_t = strtoul(e_um, nullptr, 16);
+                                        if (e_um[0] && !(e_um[0] == '0' && e_um[1] == '\0')) um_t = strtoul(e_um, nullptr, 16);
                                     }
                                     for (long c = ncpu_i - 1; c >= 0; c--) {
                                         if (c == prime_cpu) continue;
@@ -1511,7 +1511,7 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                                             fclose(ff);
                                         }
                                     }
-                                    if (prime_cur > 0 && prime_cur <= 900000 && best_alt >= 0 && best_alt_cur >= 1800000) {
+                                    if (prime_cur > 0 && prime_cur <= 900000 && best_alt >= 0 && best_alt_cur >= 1500000) {
                                         therm_low_streak++;
                                         if (therm_low_streak >= 2) {
                                             active_target_mask = (1UL << best_alt);

@@ -1212,6 +1212,9 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     const char *fps_env = getenv("W64_FPS_CAP");
     int fps_cap = fps_env ? atoi(fps_env) : 60;
     if (fps_cap != 30 && fps_cap != 60 && fps_cap != 90 && fps_cap != 120) fps_cap = 60;
+    /* Build #26: Auto-scale ADPF target ms to selected FPS cap unless manually overridden. */
+    const char *adpf_auto = (fps_cap == 30) ? "30" : (fps_cap == 90) ? "10" : (fps_cap == 120) ? "8" : "15";
+    setenv("W64_ADPF_TARGET_MS", adpf_auto, 0);
     const char *preset = getenv("W64_GFX_PRESET");
     if (!preset || !*preset) preset = "balanced";
     /* Snap Sekiro virtual screen to exact 16:9 so CSWindow accepts GraphicsConfig.xml cleanly */
