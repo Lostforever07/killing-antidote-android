@@ -1868,7 +1868,7 @@ public class Launcher extends Activity {
         addSettingRow(picCard, "Texture quality",
             () -> {
                 SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
-                String q = sp.getString(PREF_TEX_QUAL, "ultralow");
+                String q = sp.getString(PREF_TEX_QUAL, "high");
                 if ("potato".equals(q)) return "Potato (64px)";
                 if ("ultralow".equals(q)) return "Ultra Low (128px)";
                 if ("low".equals(q)) return "Low (256px)";
@@ -1880,7 +1880,7 @@ public class Launcher extends Activity {
             () -> showRadioDialog("Texture quality",
                 new String[]{"Potato (64px - max speed)", "Ultra Low (128px - recommended)", "Low (256px)", "Medium", "High (Native)"},
                 new String[]{"potato", "ultralow", "low", "medium", "high"},
-                getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_TEX_QUAL, "ultralow"),
+                getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_TEX_QUAL, "high"),
                 val -> {
                     String bias = "potato".equals(val) ? "4.0"
                             : ("ultralow".equals(val) ? "3.0"
@@ -2061,13 +2061,13 @@ public class Launcher extends Activity {
                 }));
 
         addSettingRow(spdCard, "Cloth physics",
-            () -> "1".equals(getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_CLOTH_OFF, "1"))
+            () -> "1".equals(getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_CLOTH_OFF, "0"))
                 ? "Off (Fastest)" : "On (Default)",
             "Disables UE4 cloth physics (p.ClothPhysics=0) for higher CPU FPS.",
             () -> showRadioDialog("Cloth physics",
                 new String[]{"Off (Fastest - no cloth sim)", "On (Default)"},
                 new String[]{"1", "0"},
-                getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_CLOTH_OFF, "1"),
+                getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_CLOTH_OFF, "0"),
                 val -> {
                     getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_CLOTH_OFF, val).apply();
                     refreshUiRows();

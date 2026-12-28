@@ -768,9 +768,9 @@ public class SottrActivity extends SDLActivity {
         String grassMode = prefs.getString(Launcher.PREF_GRASS_MODE, "off");
         if (!"off".equals(grassMode) && !"50".equals(grassMode) && !"100".equals(grassMode)) grassMode = "off";
         nativeSetenv("W64_GRASS_MODE", grassMode);
-        String clothOff = prefs.getString(Launcher.PREF_CLOTH_OFF, "1");
+        String clothOff = prefs.getString(Launcher.PREF_CLOTH_OFF, "0");
         nativeSetenv("W64_CLOTH_OFF", "1".equals(clothOff) ? "1" : "0");
-        String texQual = prefs.getString(Launcher.PREF_TEX_QUAL, "ultralow");
+        String texQual = prefs.getString(Launcher.PREF_TEX_QUAL, "high");
         if (texQual == null || texQual.isEmpty()) texQual = "ultralow";
         String defBias = "potato".equals(texQual) ? "4.0"
                 : ("ultralow".equals(texQual) ? "3.0"

@@ -8,6 +8,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 
@@ -20,60 +21,55 @@ import java.util.Map;
 /**
  * Custom mobile shooter touch HUD for The Killing Antidote.
  * Uses the user's sliced translucent metallic-glass button sprites at their exact
- * layout positions, mapped 1-to-1 to the PC KB&M controls with multi-touch drag-to-aim
- * on open screen, Aim, and Fire buttons, plus live drag/resize/opacity editing.
+ * layout positions, wired directly to native Xbox 360 / XInput (nativeSetPad)
+ * so both Main Menu/Options navigation and gameplay work natively, plus
+ * normalized drag-to-aim and silent open-screen tap-to-click.
  */
 final class TkaTouchView extends View implements TouchOverlay {
     static final String PREF_TKA_LAYOUT = "tka_hud_layout_v1";
     static final String PREF_TKA_OPACITY = "tka_hud_opacity_v1";
 
-    private static final int KIND_KEY = 0;
-    private static final int KIND_MOUSE = 1;
+    // XInput button bitmasks (matches PadView.java / runtime/src/xinput.c)
+    private static final int DPAD_UP    = 0x0001;
+    private static final int DPAD_DOWN  = 0x0002;
+    private static final int DPAD_LEFT  = 0x0004;
+    private static final int DPAD_RIGHT = 0x0008;
+    private static final int START      = 0x0010;
+    private static final int BACK       = 0x0020;
+    private static final int LS         = 0x0040;
+    private static final int RS         = 0x0080;
+    private static final int LB         = 0x0100;
+    private static final int RB         = 0x0200;
+    private static final int A          = 0x1000;
+    private static final int B          = 0x2000;
+    private static final int X          = 0x4000;
+    private static final int Y          = 0x8000;
+    private static final int LT         = 1 << 16;
+    private static final int RT         = 1 << 17;
 
-    // Mobile-game camera look sensitivity multipliers (paired with nativeLook 1.85f)
+    // Normalized camera look sensitivity multipliers (paired with nativeLook 1.85f)
     private static final float LOOK_SENS_X = 1.35f;
     private static final float LOOK_SENS_Y = 1.15f;
-
-    // Windows Virtual-Key codes
-    private static final int VK_TAB     = 0x09;
-    private static final int VK_SHIFT   = 0x10;
-    private static final int VK_CONTROL = 0x11;
-    private static final int VK_SPACE   = 0x20;
-    private static final int VK_1       = 0x31;
-    private static final int VK_2       = 0x32;
-    private static final int VK_A       = 0x41;
-    private static final int VK_C       = 0x43;
-    private static final int VK_D       = 0x44;
-    private static final int VK_E       = 0x45;
-    private static final int VK_F       = 0x46;
-    private static final int VK_I       = 0x49;
-    private static final int VK_R       = 0x52;
-    private static final int VK_S       = 0x53;
-    private static final int VK_T       = 0x54;
-    private static final int VK_W       = 0x57;
-    private static final int VK_X       = 0x58;
 
     private static final class Btn {
         final String label;
         final int drawableRes;
         final float defNx, defNy, defNw, defNh;
         float nx, ny, scale = 1.0f;
-        final int kind;             // KIND_KEY or KIND_MOUSE
-        final int code;             // VK_* or mouse btn (1=LMB, 2=RMB)
+        final int padBits;          // XInput bitmask (can combine LB + button chords)
         final boolean dragLook;     // allow camera rotation while holding this button
         Bitmap bmp;
         final RectF rect = new RectF();
         boolean pressed;
 
-        Btn(String label, int res, float nx, float ny, float nw, float nh, int kind, int code, boolean dragLook) {
+        Btn(String label, int res, float nx, float ny, float nw, float nh, int padBits, boolean dragLook) {
             this.label = label;
             this.drawableRes = res;
             this.defNx = this.nx = nx;
             this.defNy = this.ny = ny;
             this.defNw = nw;
             this.defNh = nh;
-            this.kind = kind;
-            this.code = code;
+            this.padBits = padBits;
             this.dragLook = dragLook;
         }
     }
@@ -85,11 +81,14 @@ final class TkaTouchView extends View implements TouchOverlay {
     private float stickCx, stickCy, stickR;
     private float thumbX, thumbY;
     private int stickPtr = -1;
-    private boolean keyW, keyA, keyS, keyD;
+    private float lx, ly; // XInput left stick [-1..1], +ly = up
+    private int stickDpadBits;
 
     // Active pointer tracking
     private final Map<Integer, Btn> ptrBtn = new HashMap<>();
     private final Map<Integer, float[]> ptrLook = new HashMap<>();
+    private final Map<Integer, float[]> ptrTap = new HashMap<>(); // [startX, startY, movedFlag]
+    private final Map<Integer, Long> ptrTapTime = new HashMap<>();
     private boolean hiddenForGamepad;
 
     // Editor state
@@ -127,30 +126,30 @@ final class TkaTouchView extends View implements TouchOverlay {
 
         stickBmp = decode(ctx, R.drawable.tka_btn_stick);
 
-        // Exact layout from the user's custom HUD + Jump (Space) pill next to Crouch
-        addBtn(ctx, "SPRINT",   R.drawable.tka_btn_sprint,     0.100f, 0.104f, 0.107f, 0.093f, KIND_KEY,   VK_SHIFT,   false);
-        addBtn(ctx, "CROUCH",   R.drawable.tka_btn_crouch,     0.219f, 0.104f, 0.107f, 0.093f, KIND_KEY,   VK_C,       false);
-        addBtn(ctx, "JUMP",     0,                             0.338f, 0.104f, 0.096f, 0.088f, KIND_KEY,   VK_SPACE,   false);
-        addBtn(ctx, "WEAPONS",  R.drawable.tka_btn_weapons,    0.501f, 0.103f, 0.088f, 0.153f, KIND_KEY,   VK_1,       false);
-        addBtn(ctx, "LIGHT",    R.drawable.tka_btn_flashlight, 0.812f, 0.101f, 0.085f, 0.148f, KIND_KEY,   VK_F,       false);
-        addBtn(ctx, "PHONE",    R.drawable.tka_btn_phone,      0.932f, 0.101f, 0.085f, 0.148f, KIND_KEY,   VK_I,       false);
-        addBtn(ctx, "SHOULDER", R.drawable.tka_btn_shoulder,   0.102f, 0.311f, 0.085f, 0.151f, KIND_KEY,   VK_T,       false);
-        addBtn(ctx, "AIM",      R.drawable.tka_btn_aim,        0.868f, 0.294f, 0.101f, 0.180f, KIND_MOUSE, 2,          true);
-        addBtn(ctx, "FIRE",     R.drawable.tka_btn_fire,       0.735f, 0.462f, 0.137f, 0.241f, KIND_MOUSE, 1,          true);
-        addBtn(ctx, "MELEE",    R.drawable.tka_btn_melee,      0.910f, 0.496f, 0.109f, 0.188f, KIND_MOUSE, 2,          false);
-        addBtn(ctx, "RELOAD",   R.drawable.tka_btn_reload,     0.820f, 0.655f, 0.095f, 0.167f, KIND_KEY,   VK_R,       false);
-        addBtn(ctx, "INTERACT", R.drawable.tka_btn_interact,   0.352f, 0.870f, 0.094f, 0.164f, KIND_KEY,   VK_E,       false);
-        addBtn(ctx, "HOLSTER",  R.drawable.tka_btn_holster,    0.755f, 0.808f, 0.091f, 0.161f, KIND_KEY,   VK_X,       false);
-        addBtn(ctx, "DODGE",    R.drawable.tka_btn_dodge,      0.920f, 0.869f, 0.109f, 0.188f, KIND_KEY,   VK_CONTROL, false);
-        addBtn(ctx, "INV",      R.drawable.tka_btn_inventory,  0.499f, 0.884f, 0.086f, 0.153f, KIND_KEY,   VK_TAB,     false);
-        addBtn(ctx, "GRENADE",  R.drawable.tka_btn_grenade,    0.632f, 0.884f, 0.088f, 0.153f, KIND_KEY,   VK_2,       false);
+        // Exact layout from the user's custom HUD wired to The Killing Antidote native Xbox XInput
+        addBtn(ctx, "SPRINT",   R.drawable.tka_btn_sprint,     0.100f, 0.104f, 0.107f, 0.093f, LS,           false);
+        addBtn(ctx, "CROUCH",   R.drawable.tka_btn_crouch,     0.219f, 0.104f, 0.107f, 0.093f, RS,           false);
+        addBtn(ctx, "JUMP",     0,                             0.338f, 0.104f, 0.096f, 0.088f, Y,            false);
+        addBtn(ctx, "WEAPONS",  R.drawable.tka_btn_weapons,    0.501f, 0.103f, 0.088f, 0.153f, DPAD_RIGHT,   false);
+        addBtn(ctx, "LIGHT",    R.drawable.tka_btn_flashlight, 0.812f, 0.101f, 0.085f, 0.148f, DPAD_UP,      false);
+        addBtn(ctx, "PHONE",    R.drawable.tka_btn_phone,      0.932f, 0.101f, 0.085f, 0.148f, LB | BACK,    false);
+        addBtn(ctx, "SHOULDER", R.drawable.tka_btn_shoulder,   0.102f, 0.311f, 0.085f, 0.151f, LB | RS,      false);
+        addBtn(ctx, "AIM",      R.drawable.tka_btn_aim,        0.868f, 0.294f, 0.101f, 0.180f, LT,           true);
+        addBtn(ctx, "FIRE",     R.drawable.tka_btn_fire,       0.735f, 0.462f, 0.137f, 0.241f, RT,           true);
+        addBtn(ctx, "MELEE",    R.drawable.tka_btn_melee,      0.910f, 0.496f, 0.109f, 0.188f, RB,           false);
+        addBtn(ctx, "RELOAD",   R.drawable.tka_btn_reload,     0.820f, 0.655f, 0.095f, 0.167f, X,            false);
+        addBtn(ctx, "INTERACT", R.drawable.tka_btn_interact,   0.352f, 0.870f, 0.094f, 0.164f, A,            false);
+        addBtn(ctx, "HOLSTER",  R.drawable.tka_btn_holster,    0.755f, 0.808f, 0.091f, 0.161f, LB | RB,      false);
+        addBtn(ctx, "DODGE",    R.drawable.tka_btn_dodge,      0.920f, 0.869f, 0.109f, 0.188f, B,            false);
+        addBtn(ctx, "INV",      R.drawable.tka_btn_inventory,  0.499f, 0.884f, 0.086f, 0.153f, BACK,         false);
+        addBtn(ctx, "GRENADE",  R.drawable.tka_btn_grenade,    0.632f, 0.884f, 0.088f, 0.153f, LB | RT,      false);
 
         loadCustom();
     }
 
     private void addBtn(Context ctx, String label, int res, float nx, float ny, float nw, float nh,
-                        int kind, int code, boolean dragLook) {
-        Btn b = new Btn(label, res, nx, ny, nw, nh, kind, code, dragLook);
+                        int padBits, boolean dragLook) {
+        Btn b = new Btn(label, res, nx, ny, nw, nh, padBits, dragLook);
         if (res != 0) b.bmp = decode(ctx, res);
         buttons.add(b);
     }
@@ -187,7 +186,6 @@ final class TkaTouchView extends View implements TouchOverlay {
         } else if (editSelectedBtn != null) {
             editSelectedBtn.scale = Math.max(0.55f, Math.min(1.65f, editSelectedBtn.scale * mult));
         } else {
-            // Adjust all controls together if none specifically tapped
             stickScale = Math.max(0.55f, Math.min(1.65f, stickScale * mult));
             for (Btn b : buttons) b.scale = Math.max(0.55f, Math.min(1.65f, b.scale * mult));
         }
@@ -301,7 +299,7 @@ final class TkaTouchView extends View implements TouchOverlay {
                     canvas.drawOval(b.rect, pressPaint);
                 }
             } else {
-                // Clean matching glass pill for JUMP (Space)
+                // Clean matching glass pill for JUMP (Y)
                 float rad = b.rect.height() * 0.32f;
                 pillBgPaint.setAlpha(b.pressed ? 225 : Math.round(175 * hudOpacity));
                 canvas.drawRoundRect(b.rect, rad, rad, pillBgPaint);
@@ -328,14 +326,19 @@ final class TkaTouchView extends View implements TouchOverlay {
         return null;
     }
 
-    private void emitButton(Btn b, boolean down) {
-        b.pressed = down;
+    private void publishPad() {
+        int held = stickDpadBits;
+        for (Btn b : buttons) b.pressed = false;
+        for (Btn b : ptrBtn.values()) {
+            b.pressed = true;
+            held |= b.padBits;
+        }
+        int lt = (held & LT) != 0 ? 255 : 0;
+        int rt = (held & RT) != 0 ? 255 : 0;
+        int ilx = (int) (Math.max(-1f, Math.min(1f, lx)) * 32767f);
+        int ily = (int) (Math.max(-1f, Math.min(1f, ly)) * 32767f);
         try {
-            if (b.kind == KIND_MOUSE) {
-                SottrActivity.nativeMouseButton(b.code, down);
-            } else {
-                SottrActivity.nativeKey(b.code, down);
-            }
+            SottrActivity.nativeSetPad(held & 0xFFFF, lt, rt, ilx, ily, 0, 0);
         } catch (Throwable ignored) { }
     }
 
@@ -351,33 +354,27 @@ final class TkaTouchView extends View implements TouchOverlay {
         thumbX = stickCx + dx;
         thumbY = stickCy + dy;
 
-        float nx = maxD > 1f ? (dx / maxD) : 0f;
-        float ny = maxD > 1f ? (dy / maxD) : 0f;
-        final float dead = 0.24f;
-        setMoveKey(VK_W, ny < -dead, 0);
-        setMoveKey(VK_S, ny >  dead, 1);
-        setMoveKey(VK_A, nx < -dead, 2);
-        setMoveKey(VK_D, nx >  dead, 3);
-    }
+        lx = maxD > 1f ? (dx / maxD) : 0f;
+        ly = maxD > 1f ? (-dy / maxD) : 0f; // XInput +Y is up
 
-    private void setMoveKey(int vk, boolean want, int slot) {
-        boolean cur = (slot == 0) ? keyW : (slot == 1 ? keyS : (slot == 2 ? keyA : keyD));
-        if (cur == want) return;
-        if (slot == 0) keyW = want;
-        else if (slot == 1) keyS = want;
-        else if (slot == 2) keyA = want;
-        else keyD = want;
-        try { SottrActivity.nativeKey(vk, want); } catch (Throwable ignored) { }
+        // Also mirror D-pad past 0.55 so left stick smoothly navigates Main Menu & Options
+        int sb = 0;
+        if (ly >  0.55f) sb |= DPAD_UP;
+        if (ly < -0.55f) sb |= DPAD_DOWN;
+        if (lx < -0.55f) sb |= DPAD_LEFT;
+        if (lx >  0.55f) sb |= DPAD_RIGHT;
+        stickDpadBits = sb;
+        publishPad();
     }
 
     private void releaseStick() {
         stickPtr = -1;
         thumbX = stickCx;
         thumbY = stickCy;
-        setMoveKey(VK_W, false, 0);
-        setMoveKey(VK_S, false, 1);
-        setMoveKey(VK_A, false, 2);
-        setMoveKey(VK_D, false, 3);
+        lx = 0f;
+        ly = 0f;
+        stickDpadBits = 0;
+        publishPad();
     }
 
     private boolean handleEditTouch(MotionEvent ev) {
@@ -431,6 +428,8 @@ final class TkaTouchView extends View implements TouchOverlay {
         int action = ev.getActionMasked();
         int idx = ev.getActionIndex();
         int pid = ev.getPointerId(idx);
+        int w = getWidth(), h = getHeight();
+        float tapSlop = Math.max(20f, h * 0.028f);
 
         switch (action) {
             case MotionEvent.ACTION_DOWN:
@@ -445,7 +444,7 @@ final class TkaTouchView extends View implements TouchOverlay {
                 Btn hit = hitTest(x, y);
                 if (hit != null) {
                     ptrBtn.put(pid, hit);
-                    emitButton(hit, true);
+                    publishPad();
                     if (hit.dragLook) {
                         ptrLook.put(pid, new float[]{x, y});
                     }
@@ -453,6 +452,8 @@ final class TkaTouchView extends View implements TouchOverlay {
                     return true;
                 }
                 ptrLook.put(pid, new float[]{x, y});
+                ptrTap.put(pid, new float[]{x, y, 0f});
+                ptrTapTime.put(pid, SystemClock.uptimeMillis());
                 return true;
             }
 
@@ -462,16 +463,22 @@ final class TkaTouchView extends View implements TouchOverlay {
                 for (int i = 0; i < count; i++) {
                     int id = ev.getPointerId(i);
                     float x = ev.getX(i), y = ev.getY(i);
+                    float[] tap = ptrTap.get(id);
+                    if (tap != null && tap[2] == 0f) {
+                        if (Math.hypot(x - tap[0], y - tap[1]) > tapSlop) {
+                            tap[2] = 1f;
+                        }
+                    }
                     if (id == stickPtr) {
                         updateStick(x, y);
                         needDraw = true;
-                    } else if (ptrLook.containsKey(id)) {
+                    } else if (ptrLook.containsKey(id) && w > 0 && h > 0) {
                         float[] prev = ptrLook.get(id);
-                        float dx = (x - prev[0]) * LOOK_SENS_X;
-                        float dy = (y - prev[1]) * LOOK_SENS_Y;
+                        float dx = ((x - prev[0]) / (float) w) * LOOK_SENS_X;
+                        float dy = ((y - prev[1]) / (float) h) * LOOK_SENS_Y;
                         prev[0] = x;
                         prev[1] = y;
-                        if (Math.abs(dx) > 0.05f || Math.abs(dy) > 0.05f) {
+                        if (Math.abs(dx) > 0.0002f || Math.abs(dy) > 0.0002f) {
                             try { SottrActivity.nativeLook(dx, dy); } catch (Throwable ignored) { }
                         }
                     }
@@ -484,15 +491,19 @@ final class TkaTouchView extends View implements TouchOverlay {
             case MotionEvent.ACTION_POINTER_UP:
             case MotionEvent.ACTION_CANCEL: {
                 if (action == MotionEvent.ACTION_CANCEL) {
-                    releaseStick();
-                    for (Btn b : ptrBtn.values()) emitButton(b, false);
-                    ptrBtn.clear();
-                    ptrLook.clear();
+                    clearInput("cancel");
                 } else {
                     if (pid == stickPtr) releaseStick();
-                    Btn b = ptrBtn.remove(pid);
-                    if (b != null) emitButton(b, false);
+                    if (ptrBtn.remove(pid) != null) publishPad();
                     ptrLook.remove(pid);
+                    float[] tap = ptrTap.remove(pid);
+                    Long t0 = ptrTapTime.remove(pid);
+                    if (tap != null && tap[2] == 0f && t0 != null && w > 0 && h > 0
+                            && (SystemClock.uptimeMillis() - t0) < 350L) {
+                        float nx = Math.max(0f, Math.min(1f, ev.getX(idx) / (float) w));
+                        float ny = Math.max(0f, Math.min(1f, ev.getY(idx) / (float) h));
+                        try { SottrActivity.nativeTap(nx, ny); } catch (Throwable ignored) { }
+                    }
                 }
                 invalidate();
                 return true;
@@ -509,10 +520,17 @@ final class TkaTouchView extends View implements TouchOverlay {
     }
 
     @Override public void clearInput(String why) {
-        releaseStick();
-        for (Btn b : ptrBtn.values()) emitButton(b, false);
+        stickPtr = -1;
+        thumbX = stickCx;
+        thumbY = stickCy;
+        lx = 0f;
+        ly = 0f;
+        stickDpadBits = 0;
         ptrBtn.clear();
         ptrLook.clear();
+        ptrTap.clear();
+        ptrTapTime.clear();
+        publishPad();
         invalidate();
     }
 

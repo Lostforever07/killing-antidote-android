@@ -32,7 +32,7 @@ final class UeEngineIniWriter {
         if (preset == null) preset = "low";
 
         // Core toggles
-        boolean clothOff = "1".equals(prefs.getString(Launcher.PREF_CLOTH_OFF, "1"));
+        boolean clothOff = "1".equals(prefs.getString(Launcher.PREF_CLOTH_OFF, "0"));
         boolean aoOff = prefs.getBoolean(Launcher.PREF_GFX_AO_OFF, "low".equals(preset));
         boolean volOff = prefs.getBoolean(Launcher.PREF_GFX_VOL_OFF, "low".equals(preset));
         boolean ssrOff = prefs.getBoolean(Launcher.PREF_GFX_SSR_OFF, "low".equals(preset));
@@ -74,7 +74,7 @@ final class UeEngineIniWriter {
         int aaMethod = "off".equals(aa) ? 0 : ("smaa".equals(aa) ? 1 : 2); // 0=None, 1=FXAA, 2=TAA
 
         // Texture pool (safe for 12 GB Android devices while avoiding OOM)
-        String texQual = prefs.getString(Launcher.PREF_TEX_QUAL, "low");
+        String texQual = prefs.getString(Launcher.PREF_TEX_QUAL, "high");
         int poolMb = "potato".equals(texQual) ? 512
                 : ("ultralow".equals(texQual) ? 768
                 : ("low".equals(texQual) ? 1024
