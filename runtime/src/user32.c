@@ -132,6 +132,7 @@ static void send_size(CPU *c, wnd_t *w)
 }
 
 static void q_post(uint64_t hwnd, uint32_t msg, uint64_t wp, uint64_t lp);
+static int q_has_msg(uint64_t hwnd, uint32_t msg);
 /* SOTTR's WndProc (0x141003c50, verified by disassembly) drops WM_INPUT
  * before GetRawInputData unless a subsystem gate (vtable+0x58, the
  * window-active flag) is true, and ignores WM_KEYDOWN entirely
@@ -149,6 +150,8 @@ static void post_activation(uint64_t hwnd, const char *why)
 {
     if (!hwnd) return;
     g_focus = hwnd;
+    /* Never queue duplicate activation bursts (prevents UE4 WM_ACTIVATE -> RegisterRawInputDevices/SetFocus infinite loop). */
+    if (q_has_msg(hwnd, 0x0006)) return;
     w64_log("[user32] post activation %#llx (%s)", (unsigned long long)hwnd, why);
     q_post(hwnd, 0x0086 /* WM_NCACTIVATE */, 1, 0);
     q_post(hwnd, 0x001C /* WM_ACTIVATEAPP */, 1, 0);
@@ -380,10 +383,10 @@ static void IsIconic_(CPU *c) { RET(0); }
 static void GetParent_(CPU *c) { wnd_t *w = wnd(A(0)); RET(w ? w->parent : 0); }
 static void GetDesktopWindow_(CPU *c) { RET(0x10000ull); }
 static void GetFocus_(CPU *c) { RET(g_focus); }
-static void SetFocus_(CPU *c) { uint64_t old = g_focus; if (wnd(A(0))) { g_focus = A(0); post_activation(A(0), "SetFocus"); } RET(old); }
+static void SetFocus_(CPU *c) { uint64_t old = g_focus; if (wnd(A(0)) && A(0) != g_focus) { g_focus = A(0); q_post(A(0), 0x0007 /* WM_SETFOCUS */, old, 0); } RET(old); }
 static void GetActiveWindow_(CPU *c) { RET(g_focus ? g_focus : w64_user32_main_window()); }
 static void GetForegroundWindow_(CPU *c) { RET(g_focus ? g_focus : w64_user32_main_window()); }
-static void SetForegroundWindow_(CPU *c) { if (wnd(A(0))) post_activation(A(0), "SetForegroundWindow"); RET(1); }
+static void SetForegroundWindow_(CPU *c) { if (wnd(A(0)) && A(0) != g_focus) post_activation(A(0), "SetForegroundWindow"); RET(1); }
 static void SetCapture_(CPU *c) { uint64_t o = g_capture; g_capture = A(0); RET(o); }
 static void ReleaseCapture_(CPU *c) { g_capture = 0; RET(1); }
 static void EnumWindows_(CPU *c)
@@ -426,6 +429,17 @@ static void q_post_tid(uint32_t tid, uint64_t hwnd, uint32_t msg, uint64_t wp, u
     pthread_mutex_unlock(&g_qmu);
 }
 static void q_post(uint64_t hwnd, uint32_t msg, uint64_t wp, uint64_t lp) { q_post_tid(0, hwnd, msg, wp, lp); }
+static int q_has_msg(uint64_t hwnd, uint32_t msg)
+{
+    int found = 0;
+    pthread_mutex_lock(&g_qmu);
+    for (int k = 0; k < g_qn; k++) {
+        qmsg_t *q = &g_q[(g_qh + k) % Q_CAP];
+        if (q->hwnd == hwnd && q->msg == msg) { found = 1; break; }
+    }
+    pthread_mutex_unlock(&g_qmu);
+    return found;
+}
 /* Host input (SDL / Android touch) -> messages for the main window.
  * Unity 6's New Input System (Win32MouseAndKeyboard) uses WM_POINTER* (EnableMouseInPointer)
  * for mouse buttons & cursor position, while legacy InputManager uses WM_LBUTTON* / WM_MOUSEMOVE.
@@ -1231,9 +1245,13 @@ static void RegisterRawInputDevices_(CPU *c)
         if (on && rd64(d + 8)) g_ri_target = rd64(d + 8);
         w64_log("[user32] RegisterRawInputDevices page %u usage %u flags %#x hwnd %#llx", page, usage, fl, (unsigned long long)rd64(d + 8));
     }
-    /* Input subsystem exists now: (re)deliver activation so its
-     * window-active gate opens before the first WM_INPUT. */
-    post_activation(g_ri_target ? g_ri_target : w64_user32_main_window(), "RegisterRawInputDevices");
+    /* One-shot only: UE4 calls RegisterRawInputDevices inside its WM_ACTIVATE handler,
+     * so unconditionally posting WM_ACTIVATE here caused a 290k msg/s infinite feedback loop. */
+    static int ri_activated;
+    if (!ri_activated) {
+        ri_activated = 1;
+        post_activation(g_ri_target ? g_ri_target : w64_user32_main_window(), "RegisterRawInputDevices");
+    }
     RET(1);
 }
 /* GetRawInputData(h, command, data, *size, header size) */
