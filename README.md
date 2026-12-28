@@ -1,34 +1,34 @@
-cd ~/killing-antidote-android
-cat << 'EOF' > README.md
-# The Killing Antidote - Android ARM64
+<p align="center">
+  <img src="android/app/src/main/res/drawable-nodpi/tka_logo.png" width="420" alt="The Killing Antidote" />
+</p>
 
-Native Android ARM64 port of **The Killing Antidote** (PC Steam, AppID `2254890`, Unreal Engine 4 DirectX 11) powered by an x86-64 -> ARM64 Cranelift JIT/AOT engine, clean-room Win64 runtime, DXVK-Native 2.7.1, and SGSR upscaling.
+<h1 align="center">The Killing Antidote - Android ARM64</h1>
 
-> **Legal Notice:** This repository and its APKs contain **zero copyrighted game files**. You must supply your own legally owned PC copy of *The Killing Antidote*.
+<p align="center">
+  Native ARM64 Android port of <strong>The Killing Antidote</strong> (PC Steam, DirectX 11).
+</p>
+
+> **Notice:** This repository and its releases contain no game assets or copyrighted files. You must provide your own legally owned PC copy of *The Killing Antidote*.
+
+## Architecture
+- **Execution:** x86-64 to ARM64 Cranelift JIT/AOT engine (`SE64_JIT_TSO=2`) with a clean-room Win64 runtime.
+- **Graphics:** DXVK-Native 2.7.1 (DirectX 11 to Vulkan) with Qualcomm SGSR spatial upscaling and Android ADPF / GameMode integration.
+- **Compatibility:** Full Win64 IAT coverage for `TheKillingAntidote-Win64-Shipping.exe`, PhysX3 / APEX / NvCloth, and `tbb12.dll`.
+- **Android 16 Ready:** 16 KB ELF page alignment (`-Wl,-z,max-page-size=16384`).
 
 ## Features
-- **Zero-Copy External Storage:** Auto-detects `/sdcard/Download/The Killing Antidote` and `/sdcard/TheKillingAntidote/Game` directly with no copying to `Android/data`.
-- **1-to-1 Audited Win64 Compatibility:** Full IAT coverage across `TheKillingAntidote-Win64-Shipping.exe`, PhysX3/APEX/NvCloth DLLs, and `tbb12.dll`.
-- **Custom Mobile Touch Controls:** Dedicated translucent metallic-glass HUD mapped 1-to-1 to PC KB&M controls with mobile-tuned camera look sensitivity and multi-touch aim/fire.
-- **Unreal `.pak` Mod Manager:** In-place `.pak` <-> `.pak.disabled` toggling in `/sdcard/TheKillingAntidote/Mods/` (mapped to `Content/Paks/~mods`), supporting direct `.pak` and `.zip`/`.7z` archives.
-- **Custom UE4 `Engine.ini` Graphics Panel:** Resolution scale, 30/45/60 FPS caps, Cloth Physics, AO, Volumetric Fog, Reflections, Shadows, Draw Distance, DLSS disabled, plus ADPF + Android GameMode integration.
-- **Android 16 / 16 KB Page-Size Ready:** Built with `-Wl,-z,max-page-size=16384` and `SE64_JIT_TSO=2`.
+- **Graphics Configuration:** In-launcher UE4 `Engine.ini` tuning for resolution scale, 30/45/60 FPS caps, cloth physics, ambient occlusion, volumetric fog, reflections, shadows, and draw distance.
+- **Touch Controls:** Custom HUD mapped to PC keyboard and mouse controls with mobile-tuned camera sensitivity and multi-touch aim/fire.
+- **Mod Manager:** Built-in Unreal `.pak` manager supporting `.pak`, `.zip`, and `.7z` imports with instant enable/disable toggling.
 
-## Setup
-1. Place your legally owned PC copy of *The Killing Antidote* in `/sdcard/Download/The Killing Antidote` (or `/sdcard/TheKillingAntidote/Game`).
-2. Install the APK from **GitHub Actions -> Artifacts** (`killing-antidote-android-aot-apk`).
-3. Grant All Files Access when prompted, adjust graphics settings in the launcher, and tap **Play**.
-4. Optional mods: drop `.pak` files into `/sdcard/TheKillingAntidote/Mods/` or import them via the in-app Mod Manager.
+## Usage
+1. Place your PC copy of *The Killing Antidote* in `/sdcard/Download/The Killing Antidote` or `/sdcard/TheKillingAntidote/Game`.
+2. Download and install the APK from **Actions -> Artifacts**.
+3. Grant storage access, configure graphics options in the launcher, and launch the game.
 
-## Status
-- **Build #1 (In Progress):** Initial bring-up and first-boot testing on Poco F7 (Snapdragon 8s Gen 4 / Adreno 825, Turnip Gen8, Android 16).
+## Build Status
+- **Target Device:** Poco F7 (Snapdragon 8s Gen 4 / Adreno 825, Turnip Gen8, Android 16).
+- **Current Stage:** Initial bring-up (Build #1).
 
 ## Credits & License
-Built on open-source runtime and translation components including Cranelift, DXVK, Qualcomm SGSR1, and upstream Win64 Android runtime work (`zwaetschge` / `shadow-of-the-tomb-raider-android` contributors). See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full notices.
-EOF
-
-sed -i '3i Copyright (c) 2026 Lostforever07 (killing-antidote-android)' LICENSE
-git rm -f README.de.md
-git add README.md LICENSE
-git commit -m "Docs: replace README for The Killing Antidote Android [skip ci]"
-git push
+Licensed under the [MIT License](LICENSE). Built with Cranelift, DXVK, Qualcomm SGSR1, and upstream Win64 Android runtime work (`zwaetschge` / `shadow-of-the-tomb-raider-android` contributors). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licenses.
