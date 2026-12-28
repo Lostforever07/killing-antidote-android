@@ -1184,7 +1184,7 @@ public class Launcher extends Activity {
             p.setShader(null);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(u(touchBackPressed ? 4.5f : 3.5f));
-            p.setColor(on ? Color.WHITE : Color.argb(140, 220, 226, 234));
+            p.setColor(touchBackPressed ? Color.WHITE : Color.argb(140, 220, 226, 234));
             cv.drawPath(btn, p);
             // Back arrow sign, drawn (never a font-glyph gamble).
             Paint ap = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1874,7 +1874,7 @@ public class Launcher extends Activity {
                 if ("medium".equals(q)) return "Medium";
                 return "High";
             },
-            "Balances texture sharpness and VRAM usage safely."
+            "Balances texture sharpness and VRAM usage safely.",
             () -> {
                 String cur = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_TEX_QUAL, "high");
                 if (!"low".equals(cur) && !"medium".equals(cur)) cur = "high";
