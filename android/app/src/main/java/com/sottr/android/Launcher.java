@@ -1558,7 +1558,7 @@ public class Launcher extends Activity {
         root.setBackgroundColor(Color.rgb(10, 11, 15));
 
         ImageView bgArt = new ImageView(this);
-        bgArt.setImageResource(R.drawable.sekiro_bg);
+        bgArt.setImageResource(R.drawable.tka_bg);
         bgArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         bgArt.setClickable(false);
         place(root, bgArt, 0, 0, screenW, screenH);
@@ -2506,45 +2506,7 @@ public class Launcher extends Activity {
         try {
             android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
             o.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
-            android.graphics.Bitmap src = android.graphics.BitmapFactory.decodeResource(getResources(), R.drawable.sekiro_logo, o);
-            if (src == null) return null;
-            int w = src.getWidth(), h = src.getHeight();
-            int[] px = new int[w * h];
-            src.getPixels(px, 0, w, 0, 0, w, h);
-            int minX = w, minY = h, maxX = 0, maxY = 0;
-            for (int y = 0; y < h; y++) {
-                int row = y * w;
-                for (int x = 0; x < w; x++) {
-                    int c = px[row + x];
-                    int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
-                    int mx = Math.max(r, Math.max(g, b));
-                    float a = (mx - 14f) / 76f;
-                    if (a <= 0f) { px[row + x] = 0; continue; }
-                    if (a > 1f) a = 1f;
-                    float sa = Math.max(a, 0.12f);
-                    int nr = Math.min(255, Math.round(r / sa));
-                    int ng = Math.min(255, Math.round(g / sa));
-                    int nb = Math.min(255, Math.round(b / sa));
-                    int na = Math.round(a * 255f);
-                    px[row + x] = (na << 24) | (nr << 16) | (ng << 8) | nb;
-                    if (na > 8) {
-                        if (x < minX) minX = x;
-                        if (x > maxX) maxX = x;
-                        if (y < minY) minY = y;
-                        if (y > maxY) maxY = y;
-                    }
-                }
-            }
-            if (maxX <= minX || maxY <= minY) return null;
-            int x0 = Math.max(0, minX - 4), y0 = Math.max(0, minY - 4);
-            int cw = Math.min(w - x0, (maxX - x0) + 5);
-            int ch = Math.min(h - y0, (maxY - y0) + 5);
-            android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(cw, ch, android.graphics.Bitmap.Config.ARGB_8888);
-            int[] cropped = new int[cw * ch];
-            for (int y = 0; y < ch; y++) System.arraycopy(px, (y0 + y) * w + x0, cropped, y * cw, cw);
-            out.setPixels(cropped, 0, cw, 0, 0, cw, ch);
-            src.recycle();
-            return out;
+            return android.graphics.BitmapFactory.decodeResource(getResources(), R.drawable.tka_logo, o);
         } catch (Throwable t) {
             return null;
         }
