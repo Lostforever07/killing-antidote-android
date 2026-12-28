@@ -77,9 +77,10 @@ final class UeEngineIniWriter {
         }
         foliageDist = "off".equals(grassMode) ? 0.30f : ("50".equals(grassMode) ? 0.65f : 1.0f);
 
-        // Shadow quality: Custom -> Shadows OFF disables shadows completely (r.ShadowQuality=0)
-        // for max RenderThread FPS; presets keep soft 1024px PCF floor (1 cascade on Low).
-        boolean shadowOff = isCustom && (cv[2] == 0);
+        // Shadow quality: Performance (Low) and Custom -> Shadows OFF disable dynamic shadows
+        // completely (r.ShadowQuality=0, sg.ShadowQuality=0) for max RenderThread FPS;
+        // Balanced keeps soft 1024px PCF shadows (2 cascades), High/Max use 2048px (3 cascades).
+        boolean shadowOff = "low".equals(preset) || (isCustom && (cv[2] == 0));
         boolean highShadows = isCustom ? (cv[2] != 0) : ("high".equals(preset) || "max".equals(preset));
         int shadowRes = shadowOff ? 256 : (shadowLow ? 1024 : (highShadows ? 2048 : 1024));
         int shadowCascades = shadowOff ? 0 : ("low".equals(preset) ? 1 : (highShadows ? 3 : 2));
