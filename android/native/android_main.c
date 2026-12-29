@@ -1065,6 +1065,14 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
                       det_gpu ? det_gpu : "unknown", has_bc, is_mali_low, is_malibridge,
                       is_malibridge ? "relaxed-barriers" : "strict-barriers");
     }
+    if (is_mali || is_panvk) {
+        /* Build #33: Enforce full strict TSO (LDAR+STLR) and disable weaker RCpc LDAPR
+         * on Mali/PanVK devices to fix MT6878 UE4 UObject GC crash (0x141042050+0x50).
+         * Snapdragon/Adreno stays untouched on SE64_JIT_TSO=2 + SE64_LRCPC=1 (-t2- cache). */
+        setenv("SE64_JIT_TSO", "3", 1);
+        setenv("SE64_LRCPC", "0", 1);
+        w64_log_error("[jit] Mali/PanVK strict TSO enabled: SE64_JIT_TSO=3, SE64_LRCPC=0 (separate -t3- cache)");
+    }
 
     int sottr_conf_written = 0;
     if (!getenv("DXVK_CONFIG_FILE")) {
