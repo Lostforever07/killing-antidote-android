@@ -1253,9 +1253,6 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
             static int32_t dxvk_cs_tids[4] = {0};
             static int dxvk_cs_cnt = 0;
             static int last_dxvk_cs_cnt = -1;
-            static int32_t sdl_tids[4] = {0};
-            static int sdl_cnt = 0;
-            static int last_sdl_cnt = -1;
             if (!perf_init) {
                 perf_init = 1;
                 int32_t tid = (int32_t)syscall(SYS_gettid);
@@ -1660,40 +1657,24 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                                         int is_shader = (strncmp(comm, "dxvk-shader", 11) == 0);
                                         int is_cs = (strncmp(comm, "dxvk-cs", 7) == 0 || strncmp(comm, "dxvk-submit", 11) == 0);
                                         int is_guest = (comm[0] == 'g' && comm[1] == '_');
-                                        int is_sdl = (strcmp(comm, "SDLThread") == 0);
-                                        if (is_shader || is_cs || is_guest || is_sdl) {
+                                        if (is_shader || is_cs || is_guest) {
                                             static int s_guest_np = -1;
-                                            static int s_sdl_prime = -1;
                                             if (s_guest_np < 0) {
                                                 const char* eg = getenv("W64_GUEST_ALL_NONPRIME");
                                                 s_guest_np = (eg && eg[0] == '1') ? 1 : 0;
                                             }
-                                            if (s_sdl_prime < 0) {
-                                                const char* es = getenv("W64_SDL_NO_PRIME");
-                                                s_sdl_prime = (es && es[0] == '1') ? 0 : 1;
-                                            }
-                                            cpu_set_t sdl_set = fast_set;
-                                            unsigned long sdl_mask = fast_mask;
-                                            if (is_sdl && s_sdl_prime) {
-                                                for (long c = 0; c < ncpu_i; c++) {
-                                                    if (rmask & (1UL << c)) { CPU_SET((int)c, &sdl_set); sdl_mask |= (1UL << c); }
-                                                }
-                                            }
-                                            cpu_set_t* use_set = is_shader ? &slow_set : (is_sdl ? &sdl_set : (is_guest && s_guest_np ? &non_prime : &fast_set));
-                                            unsigned long use_mask = is_shader ? slow_mask : (is_sdl ? sdl_mask : (is_guest && s_guest_np ? np_mask : fast_mask));
+                                            cpu_set_t* use_set = is_shader ? &slow_set : (is_guest && s_guest_np ? &non_prime : &fast_set);
+                                            unsigned long use_mask = is_shader ? slow_mask : (is_guest && s_guest_np ? np_mask : fast_mask);
                                             sched_setaffinity(t, sizeof(*use_set), use_set);
-                                            int target_nice = is_shader ? 10 : (is_sdl ? -6 : (is_cs ? -2 : 0));
-                                            if (is_shader || is_cs || is_sdl) setpriority(PRIO_PROCESS, (id_t)t, target_nice);
+                                            int target_nice = is_shader ? 10 : (is_cs ? -2 : 0);
+                                            if (is_shader || is_cs) setpriority(PRIO_PROCESS, (id_t)t, target_nice);
                                             if (iso_cnt < 64) iso_tids[iso_cnt++] = t;
-                                            if (is_sdl && sdl_cnt < 4) {
-                                                sdl_tids[sdl_cnt++] = t;
-                                            }
                                             if (is_cs && dxvk_cs_cnt < 4) {
                                                 dxvk_cs_tids[dxvk_cs_cnt++] = t;
                                             }
-                                            if (is_shader || is_cs || is_sdl) {
-                                                w64_log_error("[%s] isolated %s tid=%d mask=0x%lx nice=%d",
-                                                              is_sdl ? "perf85" : "perf74", comm, t, use_mask, target_nice);
+                                            if (is_shader || is_cs) {
+                                                w64_log_error("[perf74] isolated %s tid=%d mask=0x%lx nice=%d",
+                                                              comm, t, use_mask, target_nice);
                                             }
                                         }
                                     }
@@ -1710,40 +1691,29 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
             if (adpf_sess && adpf_set_threads && render_tid > 0) {
                 uint32_t cur_gen = 0;
                 w64_get_worker_tids(nullptr, 0, &cur_gen);
-                if (cur_gen != last_worker_gen || dxvk_cs_cnt != last_dxvk_cs_cnt || sdl_cnt != last_sdl_cnt) {
+                if (cur_gen != last_worker_gen || dxvk_cs_cnt != last_dxvk_cs_cnt) {
                     int32_t wtids[16];
                     uint32_t wn = w64_get_worker_tids(wtids, 15, &cur_gen);
-                    int32_t all[24];
+                    int32_t all[20];
                     uint32_t cnt = 0;
-                    auto add_tid = [&](int32_t tid_v) {
-                        if (tid_v <= 0 || cnt >= 24) return;
-                        for (uint32_t k = 0; k < cnt; k++) {
-                            if (all[k] == tid_v) return;
-                        }
-                        all[cnt++] = tid_v;
-                    };
-                    add_tid(render_tid);
-                    /* Perf #85: register all SDLThread TIDs (including UE4 GameThread) in ADPF
-                     * session so PowerHAL boosts GameThread alongside RenderThread and DXVK. */
-                    for (int si = 0; si < sdl_cnt; si++) {
-                        add_tid(sdl_tids[si]);
-                    }
+                    all[cnt++] = render_tid;
                     /* Perf #78: register dxvk-cs and dxvk-submit in ADPF session so PowerHAL
                      * boosts DXVK command submission alongside SDLThread and guest workers. */
                     const char* e_cs_adpf = getenv("W64_ADPF_DXVK");
                     if (!e_cs_adpf || e_cs_adpf[0] != '0') {
-                        for (int ci = 0; ci < dxvk_cs_cnt; ci++) {
-                            add_tid(dxvk_cs_tids[ci]);
+                        for (int ci = 0; ci < dxvk_cs_cnt && cnt < 20; ci++) {
+                            if (dxvk_cs_tids[ci] > 0 && dxvk_cs_tids[ci] != render_tid) {
+                                all[cnt++] = dxvk_cs_tids[ci];
+                            }
                         }
                     }
-                    for (uint32_t i = 0; i < wn; i++) {
-                        add_tid(wtids[i]);
+                    for (uint32_t i = 0; i < wn && cnt < 20; i++) {
+                        if (wtids[i] > 0 && wtids[i] != render_tid) all[cnt++] = wtids[i];
                     }
                     if (adpf_set_threads(adpf_sess, all, cnt) == 0) {
-                        w64_log_error("[perf78] adpf setThreads count=%u (render=%d sdl=%d dxvk=%d)", cnt, render_tid, sdl_cnt, dxvk_cs_cnt);
+                        w64_log_error("[perf78] adpf setThreads count=%u (render=%d dxvk=%d)", cnt, render_tid, dxvk_cs_cnt);
                     }
                     last_dxvk_cs_cnt = dxvk_cs_cnt;
-                    last_sdl_cnt = sdl_cnt;
                     /* Perf #58c: worker affinity off by default (forcing 15 workers onto big cores
                      * fought render-tid and spiked proc-cpu to 172ms/4.5x). Set W64_WORKER_AFFINITY=1 to enable. */
                     const char* e_wa = getenv("W64_WORKER_AFFINITY");
@@ -1834,7 +1804,7 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
               if (w64_jit_hot_pc_dump) w64_jit_hot_pc_dump();
               t_win = now;
 #ifdef __ANDROID__
-              if (ok == 1200 || ok == 1800) {
+              if (ok == 1200 || ok == 1800 || ok == 3000 || ok == 3600 || ok == 6000 || ok == 6600) {
                   struct ThrSnap { int tid; char comm[20]; uint64_t ticks; };
                   static ThrSnap snap0[64];
                   static int nsnap0 = 0;
