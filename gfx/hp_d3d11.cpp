@@ -1786,6 +1786,8 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
             if (adpf_sess && adpf_report && prev_t && pt1 > prev_t) {
                 int64_t dur_ns = (int64_t)(pt1 - prev_t) * 1000LL;
                 if (dur_ns > 0 && dur_ns < 500000000LL) {
+                    // Build #38: clamp loading/compile spikes so PowerHAL PID stays stable.
+                    if (dur_ns > 50000000LL) dur_ns = 50000000LL;
                     adpf_report(adpf_sess, dur_ns);
                 }
             }
