@@ -1253,8 +1253,9 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
             static int32_t dxvk_cs_tids[4] = {0};
             static int dxvk_cs_cnt = 0;
             static int last_dxvk_cs_cnt = -1;
-            static int32_t sdl_tid = 0;
-            static int32_t last_sdl_tid = -1;
+            static int32_t sdl_tids[4] = {0};
+            static int sdl_cnt = 0;
+            static int last_sdl_cnt = -1;
             if (!perf_init) {
                 perf_init = 1;
                 int32_t tid = (int32_t)syscall(SYS_gettid);
@@ -1684,7 +1685,9 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                                             int target_nice = is_shader ? 10 : (is_sdl ? -6 : (is_cs ? -2 : 0));
                                             if (is_shader || is_cs || is_sdl) setpriority(PRIO_PROCESS, (id_t)t, target_nice);
                                             if (iso_cnt < 64) iso_tids[iso_cnt++] = t;
-                                            if (is_sdl) sdl_tid = t;
+                                            if (is_sdl && sdl_cnt < 4) {
+                                                sdl_tids[sdl_cnt++] = t;
+                                            }
                                             if (is_cs && dxvk_cs_cnt < 4) {
                                                 dxvk_cs_tids[dxvk_cs_cnt++] = t;
                                             }
@@ -1707,35 +1710,40 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
             if (adpf_sess && adpf_set_threads && render_tid > 0) {
                 uint32_t cur_gen = 0;
                 w64_get_worker_tids(nullptr, 0, &cur_gen);
-                if (cur_gen != last_worker_gen || dxvk_cs_cnt != last_dxvk_cs_cnt || sdl_tid != last_sdl_tid) {
+                if (cur_gen != last_worker_gen || dxvk_cs_cnt != last_dxvk_cs_cnt || sdl_cnt != last_sdl_cnt) {
                     int32_t wtids[16];
                     uint32_t wn = w64_get_worker_tids(wtids, 15, &cur_gen);
-                    int32_t all[21];
+                    int32_t all[24];
                     uint32_t cnt = 0;
-                    all[cnt++] = render_tid;
-                    /* Perf #85: register SDLThread (UE4 GameThread) in ADPF session so PowerHAL
-                     * boosts GameThread alongside RenderThread and DXVK command submission. */
-                    if (sdl_tid > 0 && sdl_tid != render_tid) {
-                        all[cnt++] = sdl_tid;
+                    auto add_tid = [&](int32_t tid_v) {
+                        if (tid_v <= 0 || cnt >= 24) return;
+                        for (uint32_t k = 0; k < cnt; k++) {
+                            if (all[k] == tid_v) return;
+                        }
+                        all[cnt++] = tid_v;
+                    };
+                    add_tid(render_tid);
+                    /* Perf #85: register all SDLThread TIDs (including UE4 GameThread) in ADPF
+                     * session so PowerHAL boosts GameThread alongside RenderThread and DXVK. */
+                    for (int si = 0; si < sdl_cnt; si++) {
+                        add_tid(sdl_tids[si]);
                     }
                     /* Perf #78: register dxvk-cs and dxvk-submit in ADPF session so PowerHAL
                      * boosts DXVK command submission alongside SDLThread and guest workers. */
                     const char* e_cs_adpf = getenv("W64_ADPF_DXVK");
                     if (!e_cs_adpf || e_cs_adpf[0] != '0') {
-                        for (int ci = 0; ci < dxvk_cs_cnt && cnt < 21; ci++) {
-                            if (dxvk_cs_tids[ci] > 0 && dxvk_cs_tids[ci] != render_tid && dxvk_cs_tids[ci] != sdl_tid) {
-                                all[cnt++] = dxvk_cs_tids[ci];
-                            }
+                        for (int ci = 0; ci < dxvk_cs_cnt; ci++) {
+                            add_tid(dxvk_cs_tids[ci]);
                         }
                     }
-                    for (uint32_t i = 0; i < wn && cnt < 21; i++) {
-                        if (wtids[i] > 0 && wtids[i] != render_tid && wtids[i] != sdl_tid) all[cnt++] = wtids[i];
+                    for (uint32_t i = 0; i < wn; i++) {
+                        add_tid(wtids[i]);
                     }
                     if (adpf_set_threads(adpf_sess, all, cnt) == 0) {
-                        w64_log_error("[perf78] adpf setThreads count=%u (render=%d sdl=%d dxvk=%d)", cnt, render_tid, sdl_tid, dxvk_cs_cnt);
+                        w64_log_error("[perf78] adpf setThreads count=%u (render=%d sdl=%d dxvk=%d)", cnt, render_tid, sdl_cnt, dxvk_cs_cnt);
                     }
                     last_dxvk_cs_cnt = dxvk_cs_cnt;
-                    last_sdl_tid = sdl_tid;
+                    last_sdl_cnt = sdl_cnt;
                     /* Perf #58c: worker affinity off by default (forcing 15 workers onto big cores
                      * fought render-tid and spiked proc-cpu to 172ms/4.5x). Set W64_WORKER_AFFINITY=1 to enable. */
                     const char* e_wa = getenv("W64_WORKER_AFFINITY");
