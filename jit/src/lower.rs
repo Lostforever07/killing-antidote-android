@@ -1389,6 +1389,7 @@ pub fn patch_unaligned_sigbus_sites(guest_va: u64, bytes: &mut [u8]) -> u64 {
         (0x1413099a0, 0xc4),  // 1+ hits:    LDAPR (8B unaligned, Build #38 Poco F7)
         (0x1426e6e30, 0xa2c), // 1+ hits:    LDAPR (8B unaligned, Build #39 Poco F7)
         (0x142ab1b40, 0x630), // 1+ hits:    LDAPR (8B unaligned, Build #40 Poco F7)
+        (0x1425adab0, 0x130), // 1+ hits:    LDAPR (8B unaligned, Build #41-v31 Poco F7)
     ];
     const MASK: u32 = 0x3FFF_FC00;
     const LDAR: u32 = 0x08DF_FC00;
@@ -1970,11 +1971,23 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         self.flush_state_to_cpu_ex(flush_flags);
     }
 
+    pub(crate) fn flush_state_for_ret(&mut self) {
+        let flush_flags = self.usage.writes_flags && (!self.identity_mem || self.usage.writes_df);
+        // Perf #88 (v32): XMM4-XMM5 (0x0030) are strictly volatile scratch on Win64 and __vectorcall
+        // (max HVA return is XMM0..XMM3). Skip flushing them to SeCpu on RET.
+        let skip_xmm = if self.identity_mem { 0x0030u16 } else { 0u16 };
+        self.flush_state_to_cpu_masked_ex(flush_flags, 0, skip_xmm);
+    }
+
     pub(crate) fn flush_state_to_cpu_ex(&mut self, flush_flags: bool) {
-        self.flush_state_to_cpu_masked(flush_flags, 0);
+        self.flush_state_to_cpu_masked_ex(flush_flags, 0, 0);
     }
 
     pub(crate) fn flush_state_to_cpu_masked(&mut self, flush_flags: bool, skip_gpr_mask: u16) {
+        self.flush_state_to_cpu_masked_ex(flush_flags, skip_gpr_mask, 0);
+    }
+
+    pub(crate) fn flush_state_to_cpu_masked_ex(&mut self, flush_flags: bool, skip_gpr_mask: u16, skip_xmm_mask: u16) {
         let mf = mf_trusted();
         let written = (self.usage.written_gprs & self.dirty_gprs) & !skip_gpr_mask;
         for i in 0..16 {
@@ -1983,7 +1996,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 self.b.ins().store(mf, v, self.cpu, (i * 8) as i32);
             }
         }
-        let wx = self.usage.written_xmms & self.dirty_xmms;
+        let wx = (self.usage.written_xmms & self.dirty_xmms) & !skip_xmm_mask;
         if wx != 0 {
             let mfx = mf_xmm();
             for i in 0..16 {
@@ -3242,7 +3255,12 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             return None;
         }
         let m0 = ins.mnemonic();
-        if !matches!(
+        let is_alu_fuse = matches!(
+            m0,
+            Mnemonic::Dec | Mnemonic::Inc | Mnemonic::Sub | Mnemonic::Add
+                | Mnemonic::And | Mnemonic::Or | Mnemonic::Xor
+        );
+        if !is_alu_fuse && !matches!(
             m0,
             Mnemonic::Cmp
                 | Mnemonic::Test
@@ -3251,6 +3269,9 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 | Mnemonic::Ucomisd
                 | Mnemonic::Comisd
         ) {
+            return None;
+        }
+        if is_alu_fuse && (ins.has_lock_prefix() || ins.op0_kind() != OpKind::Register) {
             return None;
         }
         let m1 = next_ins.mnemonic();
@@ -3288,7 +3309,63 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             if !matches!(w, 1 | 2 | 4 | 8) {
                 return None;
             }
-            if m0 == Mnemonic::Cmp {
+            if is_alu_fuse {
+                // Perf #87 (v32): Fuse reg-dst ALU (DEC/INC/SUB/ADD/AND/OR/XOR) + Jcc/CMOVcc/SETcc
+                // directly into native ARM64 compare+branch with zero software RFLAGS materialization.
+                let icc = if matches!(m0, Mnemonic::And | Mnemonic::Or | Mnemonic::Xor) {
+                    match cc {
+                        4 | 6 => IntCC::Equal,
+                        5 | 7 => IntCC::NotEqual,
+                        8 | 12 => IntCC::SignedLessThan,
+                        9 | 13 => IntCC::SignedGreaterThanOrEqual,
+                        14 => IntCC::SignedLessThanOrEqual,
+                        15 => IntCC::SignedGreaterThan,
+                        _ => return None,
+                    }
+                } else {
+                    match cc {
+                        4 => IntCC::Equal,
+                        5 => IntCC::NotEqual,
+                        8 => IntCC::SignedLessThan,
+                        9 => IntCC::SignedGreaterThanOrEqual,
+                        _ => return None,
+                    }
+                };
+                let a = self.read_op(ins, 0, w);
+                let res = match m0 {
+                    Mnemonic::Dec => self.b.ins().iadd_imm(a, -1),
+                    Mnemonic::Inc => self.b.ins().iadd_imm(a, 1),
+                    Mnemonic::Sub => {
+                        let b = self.read_op(ins, 1, w);
+                        self.b.ins().isub(a, b)
+                    }
+                    Mnemonic::Add => {
+                        let b = self.read_op(ins, 1, w);
+                        self.b.ins().iadd(a, b)
+                    }
+                    Mnemonic::And => {
+                        let b = self.read_op(ins, 1, w);
+                        self.b.ins().band(a, b)
+                    }
+                    Mnemonic::Or => {
+                        let b = self.read_op(ins, 1, w);
+                        self.b.ins().bor(a, b)
+                    }
+                    Mnemonic::Xor => {
+                        let b = self.read_op(ins, 1, w);
+                        self.b.ins().bxor(a, b)
+                    }
+                    _ => unreachable!(),
+                };
+                self.write_op(ins, 0, res, w);
+                if let Some((idx, _, _)) = gpr_info(ins.op0_register()) {
+                    if idx != 4 && !(idx == 5 && self.is_frame_ptr) {
+                        self.cur_blk_stack_regs &= !(1u16 << idx);
+                    }
+                }
+                let (_, rt) = self.reduce_to_width(res, w);
+                self.b.ins().icmp_imm(icc, rt, 0)
+            } else if m0 == Mnemonic::Cmp {
                 let icc = match cc {
                     2 => IntCC::UnsignedLessThan,
                     3 => IntCC::UnsignedGreaterThanOrEqual,
@@ -3627,7 +3704,9 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             | Mnemonic::Prefetcht0 | Mnemonic::Prefetcht1
             | Mnemonic::Prefetcht2 | Mnemonic::Prefetchnta | Mnemonic::Prefetchw
             | Mnemonic::Pause | Mnemonic::Lfence | Mnemonic::Sfence | Mnemonic::Mfence => {
-                if matches!(m, Mnemonic::Pause | Mnemonic::Mfence | Mnemonic::Sfence | Mnemonic::Lfence) {
+                // Perf #86 (v32): x86 PAUSE (REP NOP) has no memory-barrier semantics; spin_blocks
+                // already emits LDAPR on spin loads. Avoid hammering the ARM64 coherency bus with DMB ISH.
+                if matches!(m, Mnemonic::Mfence | Mnemonic::Sfence | Mnemonic::Lfence) {
                     self.b.ins().fence();
                     self.cur_blk_dirty_store = false;
                 }
@@ -4545,7 +4624,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let nrsp = self.b.ins().iadd_imm(rsp, 8 + pop_extra);
                 self.b.def_var(self.regs[4], nrsp);
                 self.dirty_gprs |= 1u16 << 4;
-                self.flush_state_for_call_or_ret();
+                self.flush_state_for_ret();
                 self.b.ins().store(mf_trusted(), ra, self.cpu, 128);
                 let ok = self.b.ins().iconst(types::I32, SE_OK as i64);
                 self.b.ins().return_(&[ok]);

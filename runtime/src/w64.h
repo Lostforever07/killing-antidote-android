@@ -103,6 +103,8 @@ void w64_thread_detach(void);        /* free them again when a guest thread ends
 uint64_t w64_thread_id(void);        /* guest thread id (TEB) */
 uint32_t w64_get_worker_tids(int32_t *out, uint32_t cap, uint32_t *out_gen); /* active guest worker Linux TIDs */
 void w64_set_render_info(int32_t tid, unsigned long prime_mask); /* Perf #69: render TID + prime-core mask */
+void w64_set_game_tid(int32_t tid);                              /* Perf #89: exact UE4 GameThread Linux TID */
+int32_t w64_get_game_tid(void);
 
 /* ---- printf with Win64 argument passing (fmt.c): the remaining register/stack arguments of the
  * current host-function call, or a Win64 va_list (a pointer to consecutive 8-byte slots) ---- */

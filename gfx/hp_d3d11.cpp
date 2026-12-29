@@ -48,6 +48,7 @@ int w64_native_image(uint64_t va);   // runtime/src/native_call.c: game library 
 extern uint64_t w64_image_base, w64_image_size;
 uint32_t w64_get_worker_tids(int32_t* out, uint32_t cap, uint32_t* out_gen);
 void w64_set_render_info(int32_t tid, unsigned long prime_mask);
+int32_t w64_get_game_tid(void);
 int w64_get_vregs(uint64_t* bases, uint64_t* sizes, int max_n);
 }
 
@@ -1292,9 +1293,9 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                     }
                 }
                 unsigned long big_mask = 0;
+                long freqs[64] = {0};
                 long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
                 if (ncpu > 2 && ncpu <= 64) {
-                    long freqs[64] = {0};
                     long min_f = 0, max_f = 0;
                     for (long c = 0; c < ncpu; c++) {
                         if (user_cpu_mask && !(user_cpu_mask & (1UL << c))) continue;
@@ -1368,17 +1369,46 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                         if (big_mask) sched_setaffinity(0, sizeof(set), &set);
                     }
                 }
-                w64_set_render_info(tid, big_mask);
                 const char* e_so = getenv("W64_SCHED_OPT");
                 int sched_opt = (!e_so || e_so[0] != '0') ? 1 : 0;
+                const char* e_dp = getenv("W64_DUAL_PIN");
+                int dual_pin = (!e_dp || e_dp[0] != '0') ? 1 : 0;
+                int32_t game_tid_init = w64_get_game_tid();
+                unsigned long game_core_mask = 0;
+                unsigned long reserved_mask = big_mask;
+                if (dual_pin && sched_opt && game_tid_init > 0 && game_tid_init != tid && ncpu >= 6 && ncpu <= 64 && big_mask != 0) {
+                    long core_a = -1, core_b = -1, fb_best = -1;
+                    for (long c = ncpu - 1; c >= 0; c--) {
+                        if (big_mask & (1UL << c)) { core_a = c; break; }
+                    }
+                    for (long c = ncpu - 1; c >= 0; c--) {
+                        if (c == core_a || freqs[c] <= 0) continue;
+                        if (user_cpu_mask && !(user_cpu_mask & (1UL << c))) continue;
+                        if (freqs[c] > fb_best) { fb_best = freqs[c]; core_b = c; }
+                    }
+                    if (core_a >= 0 && core_b >= 0 && core_a != core_b) {
+                        game_core_mask = (1UL << core_a);
+                        big_mask = (1UL << core_b);
+                        reserved_mask = game_core_mask | big_mask;
+                        cpu_set_t gset, rset;
+                        CPU_ZERO(&gset); CPU_SET((int)core_a, &gset);
+                        CPU_ZERO(&rset); CPU_SET((int)core_b, &rset);
+                        sched_setaffinity(game_tid_init, sizeof(gset), &gset);
+                        sched_setaffinity(tid, sizeof(rset), &rset);
+                        setpriority(PRIO_PROCESS, (id_t)game_tid_init, -8);
+                        w64_log_error("[perf89] dual-pin game-tid=%d->cpu%ld(0x%lx) render-tid=%d->cpu%ld(0x%lx) nice=-8",
+                                      game_tid_init, core_a, game_core_mask, tid, core_b, big_mask);
+                    }
+                }
+                w64_set_render_info(tid, reserved_mask);
                 int r_nice = 0;
                 if (sched_opt) {
                     setpriority(PRIO_PROCESS, (id_t)tid, -8);
                     errno = 0;
                     r_nice = getpriority(PRIO_PROCESS, (id_t)tid);
                 }
-                w64_log_error("[perf] render-tid=%d adpf=%s big-mask=0x%lx nice=%d sched-opt=%d",
-                              tid, adpf_sess ? "ok" : "null", big_mask, r_nice, sched_opt);
+                w64_log_error("[perf] render-tid=%d adpf=%s big-mask=0x%lx reserved=0x%lx nice=%d sched-opt=%d",
+                              tid, adpf_sess ? "ok" : "null", big_mask, reserved_mask, r_nice, sched_opt);
                 w64_prof_start_render_tid(tid);
             }
             /* Perf #69 + #82: isolate dxvk-shader*, dxvk-cs, and early guest workers off the prime core
@@ -1395,6 +1425,7 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                 static int repin82_logs = 0;
                 static unsigned long saved_prime_mask = 0;
                 static int saved_prime_cnt = 0;
+                static long s_g_cur_cpu = -1;
                 if (sched_opt_cached < 0) {
                     const char* e_so = getenv("W64_SCHED_OPT");
                     sched_opt_cached = (!e_so || e_so[0] != '0') ? 1 : 0;
@@ -1498,7 +1529,7 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                                         if (e_um[0] && !(e_um[0] == '0' && e_um[1] == '\0')) um_t = strtoul(e_um, nullptr, 16);
                                     }
                                     for (long c = ncpu_i - 1; c >= 0; c--) {
-                                        if (c == prime_cpu) continue;
+                                        if (c == prime_cpu || c == s_g_cur_cpu) continue;
                                         if (um_t && !(um_t & (1UL << c))) continue;
                                         char cfp[96];
                                         long cf = 0;
@@ -1569,7 +1600,126 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                             rmask = active_target_mask;
                             rcnt = active_target_cnt;
                         }
+                        /* Perf #89b: dynamic thermal escape + repin guard for dual-pinned GameThread (Core A / cpu7). */
+                        {
+                            static int32_t s_gtid_tracked = 0;
+                            static long s_g_orig_cpu = -1;
+                            static int s_g_low_streak = 0;
+                            static int s_g_hi_streak = 0;
+                            static int s_g_logs = 0;
+                            static int s_g_repin_logs = 0;
+                            int32_t gtid_t = w64_get_game_tid();
+                            if (gtid_t > 0 && gtid_t != render_tid) {
+                                cpu_set_t gs_now; CPU_ZERO(&gs_now);
+                                int gs_ok = (sched_getaffinity(gtid_t, sizeof(gs_now), &gs_now) == 0);
+                                if (s_gtid_tracked != gtid_t && gs_ok) {
+                                    int gc = 0; long gcpu = -1;
+                                    for (long c = 0; c < ncpu_i; c++) {
+                                        if (CPU_ISSET((int)c, &gs_now)) { gcpu = c; gc++; }
+                                    }
+                                    if (gc == 1 && gcpu >= 0) {
+                                        s_gtid_tracked = gtid_t;
+                                        s_g_orig_cpu = gcpu;
+                                        s_g_cur_cpu = gcpu;
+                                    }
+                                }
+                                if (s_gtid_tracked == gtid_t && s_g_orig_cpu >= 0 && therm_mig_cached) {
+                                    long orig_cur = 0;
+                                    char gfp[96];
+                                    snprintf(gfp, sizeof(gfp), "/sys/devices/system/cpu/cpu%ld/cpufreq/scaling_cur_freq", s_g_orig_cpu);
+                                    if (FILE* ff = fopen(gfp, "r")) {
+                                        (void)fscanf(ff, "%ld", &orig_cur);
+                                        fclose(ff);
+                                    }
+                                    if (s_g_cur_cpu == s_g_orig_cpu) {
+                                        long best_c = -1, best_f = 0;
+                                        for (long c = ncpu_i - 1; c >= 0; c--) {
+                                            if (c == s_g_orig_cpu || (rmask & (1UL << c))) continue;
+                                            char cfp[96]; long cf = 0;
+                                            snprintf(cfp, sizeof(cfp), "/sys/devices/system/cpu/cpu%ld/cpufreq/scaling_cur_freq", c);
+                                            if (FILE* ff = fopen(cfp, "r")) {
+                                                if (fscanf(ff, "%ld", &cf) == 1 && cf > best_f) {
+                                                    best_f = cf; best_c = c;
+                                                }
+                                                fclose(ff);
+                                            }
+                                        }
+                                        int hard_t = (orig_cur > 0 && orig_cur <= 1150000 && best_c >= 0 && best_f >= 1400000);
+                                        int mod_t = (orig_cur > 0 && orig_cur <= 1500000 && best_c >= 0 && best_f >= orig_cur + 200000);
+                                        if (hard_t || mod_t) {
+                                            s_g_low_streak++;
+                                            if (hard_t || s_g_low_streak >= 2) {
+                                                cpu_set_t ns; CPU_ZERO(&ns); CPU_SET((int)best_c, &ns);
+                                                sched_setaffinity(gtid_t, sizeof(ns), &ns);
+                                                s_g_cur_cpu = best_c;
+                                                gs_ok = 0;
+                                                iso_cnt = 0;
+                                                s_g_low_streak = 0;
+                                                s_g_hi_streak = 0;
+                                                if (s_g_logs < 16) {
+                                                    s_g_logs++;
+                                                    w64_log_error("[perf89] thermal migrate game-tid=%d cpu%ld(%ldMHz) -> cpu%ld(%ldMHz)%s",
+                                                                  gtid_t, s_g_orig_cpu, orig_cur / 1000, best_c, best_f / 1000,
+                                                                  hard_t ? " [fast]" : "");
+                                                }
+                                            }
+                                        } else {
+                                            s_g_low_streak = 0;
+                                        }
+                                    } else {
+                                        if (orig_cur >= 2000000) {
+                                            s_g_hi_streak++;
+                                            if (s_g_hi_streak >= 3) {
+                                                cpu_set_t ns; CPU_ZERO(&ns); CPU_SET((int)s_g_orig_cpu, &ns);
+                                                sched_setaffinity(gtid_t, sizeof(ns), &ns);
+                                                s_g_cur_cpu = s_g_orig_cpu;
+                                                gs_ok = 0;
+                                                iso_cnt = 0;
+                                                s_g_hi_streak = 0;
+                                                if (s_g_logs < 16) {
+                                                    s_g_logs++;
+                                                    w64_log_error("[perf89] thermal restore game-tid=%d -> cpu%ld(%ldMHz)",
+                                                                  gtid_t, s_g_orig_cpu, orig_cur / 1000);
+                                                }
+                                            }
+                                        } else {
+                                            s_g_hi_streak = 0;
+                                        }
+                                    }
+                                }
+                                if (repin82_cached && s_gtid_tracked == gtid_t && s_g_cur_cpu >= 0 && gs_ok) {
+                                    unsigned long g_now_mask = 0;
+                                    for (long c = 0; c < ncpu_i; c++) {
+                                        if (CPU_ISSET((int)c, &gs_now)) g_now_mask |= (1UL << c);
+                                    }
+                                    unsigned long g_want_mask = (1UL << s_g_cur_cpu);
+                                    if (g_now_mask != g_want_mask) {
+                                        cpu_set_t grs; CPU_ZERO(&grs); CPU_SET((int)s_g_cur_cpu, &grs);
+                                        sched_setaffinity(gtid_t, sizeof(grs), &grs);
+                                        if (s_g_repin_logs < 8) {
+                                            s_g_repin_logs++;
+                                            w64_log_error("[perf89] re-pinned game-tid=%d (was 0x%lx -> 0x%lx)",
+                                                          gtid_t, g_now_mask, g_want_mask);
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if (rcnt >= 1 && rcnt <= 2) {
+                            int32_t gtid_iso = w64_get_game_tid();
+                            unsigned long excl_mask = rmask;
+                            if (gtid_iso > 0 && gtid_iso != render_tid) {
+                                cpu_set_t gset_cur;
+                                CPU_ZERO(&gset_cur);
+                                if (sched_getaffinity(gtid_iso, sizeof(gset_cur), &gset_cur) == 0) {
+                                    unsigned long gmask = 0;
+                                    int gcnt = 0;
+                                    for (long c = 0; c < ncpu_i; c++) {
+                                        if (CPU_ISSET((int)c, &gset_cur)) { gmask |= (1UL << c); gcnt++; }
+                                    }
+                                    if (gcnt == 1) excl_mask |= gmask;
+                                }
+                            }
                             cpu_set_t non_prime;
                             CPU_ZERO(&non_prime);
                             unsigned long np_mask = 0;
@@ -1580,7 +1730,7 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                             }
                             for (long c = 0; c < ncpu_i; c++) {
                                 if (um_np && !(um_np & (1UL << c))) continue;
-                                if (!(rmask & (1UL << c))) {
+                                if (!(excl_mask & (1UL << c))) {
                                     CPU_SET((int)c, &non_prime);
                                     np_mask |= (1UL << c);
                                     np_cnt++;
@@ -1647,7 +1797,7 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                                     struct dirent* de;
                                     while ((de = readdir(td)) != nullptr) {
                                         int32_t t = atoi(de->d_name);
-                                        if (t <= 0 || t == render_tid) continue;
+                                        if (t <= 0 || t == render_tid || t == gtid_iso) continue;
                                         bool seen = false;
                                         for (int k = 0; k < iso_cnt; k++) if (iso_tids[k] == t) { seen = true; break; }
                                         if (seen) continue;
@@ -1700,20 +1850,24 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                 if (cur_gen != last_worker_gen || dxvk_cs_cnt != last_dxvk_cs_cnt) {
                     int32_t wtids[16];
                     uint32_t wn = w64_get_worker_tids(wtids, 15, &cur_gen);
-                    int32_t all[20];
+                    int32_t all[22];
                     uint32_t cnt = 0;
                     all[cnt++] = render_tid;
+                    int32_t gtid_adpf = w64_get_game_tid();
+                    if (gtid_adpf > 0 && gtid_adpf != render_tid) {
+                        all[cnt++] = gtid_adpf;
+                    }
                     /* Perf #78: register dxvk-cs and dxvk-submit in ADPF session so PowerHAL
                      * boosts DXVK command submission alongside SDLThread and guest workers. */
                     const char* e_cs_adpf = getenv("W64_ADPF_DXVK");
                     if (!e_cs_adpf || e_cs_adpf[0] != '0') {
-                        for (int ci = 0; ci < dxvk_cs_cnt && cnt < 20; ci++) {
+                        for (int ci = 0; ci < dxvk_cs_cnt && cnt < 22; ci++) {
                             if (dxvk_cs_tids[ci] > 0 && dxvk_cs_tids[ci] != render_tid) {
                                 all[cnt++] = dxvk_cs_tids[ci];
                             }
                         }
                     }
-                    for (uint32_t i = 0; i < wn && cnt < 20; i++) {
+                    for (uint32_t i = 0; i < wn && cnt < 22; i++) {
                         if (wtids[i] > 0 && wtids[i] != render_tid) all[cnt++] = wtids[i];
                     }
                     if (adpf_set_threads(adpf_sess, all, cnt) == 0) {

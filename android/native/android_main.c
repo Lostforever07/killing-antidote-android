@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <malloc.h>
 #include <sys/prctl.h>
+#include <sys/syscall.h>
 
 void *hp_wsi_set_window(ANativeWindow *window);
 int hp_wsi_has_window(void);
@@ -222,6 +223,7 @@ static void pin_big_cores(void)
 static void *game_thread(void *arg)
 {
     (void)arg;
+    w64_set_game_tid((int32_t)syscall(SYS_gettid));
     pin_big_cores();
     if (w64_load(w64_gamedir)) { w64_log("[android] cannot load the game from %s", w64_gamedir); g_rc = 2; return NULL; }
     g_rc = w64_run_entry();

@@ -1686,6 +1686,18 @@ static int w64_sched_opt_on(void)
     return v;
 }
 
+static _Atomic int32_t g_game_tid = 0;
+
+void w64_set_game_tid(int32_t tid)
+{
+    atomic_store_explicit(&g_game_tid, tid, memory_order_release);
+}
+
+int32_t w64_get_game_tid(void)
+{
+    return atomic_load_explicit(&g_game_tid, memory_order_acquire);
+}
+
 void w64_set_render_info(int32_t tid, unsigned long prime_mask)
 {
     atomic_store_explicit(&g_render_tid, tid, memory_order_release);
