@@ -148,6 +148,8 @@ final class UeEngineIniWriter {
             eng.append("r.TranslucencyLightingVolumeDim=24\n");
             eng.append("r.MaterialQualityLevel=0\n");
             eng.append("r.SubsurfaceQuality=0\n");
+            eng.append("r.CapsuleShadows=0\n");
+            eng.append("r.ContactShadows=0\n");
         }
         // Offload RenderThread draw-list, occlusion, and visibility work onto worker cores
         eng.append("r.RHICmdBypass=0\n");
@@ -160,6 +162,8 @@ final class UeEngineIniWriter {
         // Build #24: UE4 + DXVK RenderThread CPU cutters (occlusion stalls, draw-call batching, shadow cache)
         eng.append("r.NumBufferedOcclusionQueries=3\n");
         eng.append("r.HZBOcclusion=1\n");
+        eng.append("r.DownsampledOcclusionQueries=1\n");
+        eng.append("gc.TimeBetweenPurgingPendingKillObjects=90\n");
         eng.append("r.MeshDrawCommands.DynamicInstancing=1\n");
         eng.append("r.MeshDrawCommands.UseCachedCommands=1\n");
         eng.append("r.CachedShadowsCastFromMovablePrimitives=0\n");
