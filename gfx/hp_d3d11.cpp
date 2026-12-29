@@ -1403,7 +1403,7 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                     const char* e_rp = getenv("W64_REPIN82");
                     repin82_cached = (!e_rp || e_rp[0] != '0') ? 1 : 0;
                 }
-                if (sched_opt_cached && render_tid > 0 && (iso_frame == 0 || (iso_frame % 150) == 0)) {
+                if (sched_opt_cached && render_tid > 0 && (iso_frame == 0 || (iso_frame % 60) == 0)) {
                     long ncpu_i = sysconf(_SC_NPROCESSORS_ONLN);
                     cpu_set_t cur_set;
                     CPU_ZERO(&cur_set);
@@ -1511,18 +1511,24 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                                             fclose(ff);
                                         }
                                     }
-                                    if (prime_cur > 0 && prime_cur <= 900000 && best_alt >= 0 && best_alt_cur >= 1500000) {
+                                    /* Build #41 (Perf #85): instant escape when X4 drops <= 1150MHz
+                                     * (fixes 633->1478->787MHz bounce defeating 2-sample streak),
+                                     * plus 2-sample escape when X4 <= 1500MHz and slower than A720 by >= 200MHz. */
+                                    int hard_throttle = (prime_cur > 0 && prime_cur <= 1150000 && best_alt >= 0 && best_alt_cur >= 1400000);
+                                    int mod_throttle = (prime_cur > 0 && prime_cur <= 1500000 && best_alt >= 0 && best_alt_cur >= prime_cur + 200000);
+                                    if (hard_throttle || mod_throttle) {
                                         therm_low_streak++;
-                                        if (therm_low_streak >= 2) {
+                                        if (hard_throttle || therm_low_streak >= 2) {
                                             active_target_mask = (1UL << best_alt);
                                             active_target_cnt = 1;
                                             iso_cnt = 0;
                                             therm_low_streak = 0;
                                             therm_hi_streak = 0;
-                                            if (therm_mig_logs < 8) {
+                                            if (therm_mig_logs < 16) {
                                                 therm_mig_logs++;
-                                                w64_log_error("[perf84] thermal migrate render-tid=%d cpu%ld(%ldMHz) -> cpu%ld(%ldMHz)",
-                                                              render_tid, prime_cpu, prime_cur / 1000, best_alt, best_alt_cur / 1000);
+                                                w64_log_error("[perf84] thermal migrate render-tid=%d cpu%ld(%ldMHz) -> cpu%ld(%ldMHz)%s",
+                                                              render_tid, prime_cpu, prime_cur / 1000, best_alt, best_alt_cur / 1000,
+                                                              hard_throttle ? " [fast]" : "");
                                             }
                                         }
                                     } else {
@@ -1531,12 +1537,12 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                                 } else {
                                     if (prime_cur >= 2000000) {
                                         therm_hi_streak++;
-                                        if (therm_hi_streak >= 2) {
+                                        if (therm_hi_streak >= 3) {
                                             active_target_mask = saved_prime_mask;
                                             active_target_cnt = saved_prime_cnt;
                                             iso_cnt = 0;
                                             therm_hi_streak = 0;
-                                            if (therm_mig_logs < 8) {
+                                            if (therm_mig_logs < 16) {
                                                 therm_mig_logs++;
                                                 w64_log_error("[perf84] thermal restore render-tid=%d -> cpu%ld(%ldMHz)",
                                                               render_tid, prime_cpu, prime_cur / 1000);

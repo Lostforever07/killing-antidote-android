@@ -1280,6 +1280,8 @@ pub unsafe extern "C" fn w64_jit_init(
         0x14252a720, 0x18403d300, 0x18414abc0, 0x142b16a90,
         // Build #40: 5 hot s=2/3 call64 targets from Build #39 Story spawn log
         0x1417613a0, 0x1423b5f60, 0x184130460, 0x18802d870, 0x1422ecf60,
+        // Build #41: hot s=2 call64 target from Build #40 gameplay logs
+        0x182101ef0,
     ];
     let mut promoted = 0usize;
     for &va in HOT_ICALL_TARGETS {

@@ -211,6 +211,13 @@ final class UeEngineIniWriter {
             eng.append("r.FidelityFX.FSR2.Enabled=0\n");
         }
         eng.append("r.D3D11.UseAllowTearing=0\n");
+        // Build #41: Safe UE4 4.27 GameThread audio/anim CPU cutters (keeps p.ClothPhysics=1)
+        eng.append("a.URO.Enable=1\n");
+        eng.append("au.DisableOcclusion=1\n");
+        eng.append("au.DisableBinauralSpatialization=1\n");
+        eng.append("au.DisableReverbSubmix=1\n");
+        eng.append("au.BypassPlayWhenSilent=1\n");
+        eng.append("au.FlushAudioRenderThreadOnGC=0\n");
         boolean nonAdreno = isNonAdrenoDevice();
         if (nonAdreno) {
             // Build #32: Force single-threaded UE4 GC on Mali/non-Adreno devices to prevent
@@ -218,6 +225,11 @@ final class UeEngineIniWriter {
             eng.append("gc.AllowParallelGC=0\n");
             eng.append("gc.MultithreadedDestructionEnabled=0\n");
             Log.i(TAG, "Non-Adreno SoC detected: single-threaded UE4 GC enabled in Engine.ini");
+        } else {
+            eng.append("a.ParallelAnimUpdate=1\n");
+            eng.append("a.ParallelAnimEvaluation=1\n");
+            eng.append("a.ParallelAnimInterpolation=1\n");
+            eng.append("a.ParallelBlendPhysics=1\n");
         }
         eng.append('\n');
         eng.append("[/Script/Engine.RendererSettings]\n");
