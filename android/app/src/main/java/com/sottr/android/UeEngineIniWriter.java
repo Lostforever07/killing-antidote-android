@@ -140,8 +140,9 @@ final class UeEngineIniWriter {
         eng.append("r.LensFlareQuality=").append(lensFlareQ).append('\n');
         eng.append("r.DistanceFieldShadowing=").append(shadowLow ? 0 : 1).append('\n');
         eng.append("r.DistanceFieldAO=").append(aoOff ? 0 : 1).append('\n');
-        eng.append("r.ParticleLightQuality=").append(isLow ? 0 : 1).append('\n');
-        if (isLow) {
+        boolean lowShading = isLow || (isCustom && cv[10] == 0 && cv[11] == 0);
+        eng.append("r.ParticleLightQuality=").append(lowShading ? 0 : 1).append('\n');
+        if (lowShading) {
             eng.append("r.DetailMode=0\n");
             eng.append("r.RefractionQuality=0\n");
             eng.append("r.TranslucencyLightingVolumeDim=24\n");
@@ -210,7 +211,7 @@ final class UeEngineIniWriter {
 
         // Always update GameUserSettings.ini on launch so Launcher graphics/shadow changes take effect
         File gusFile = new File(cfgDir, "GameUserSettings.ini");
-        int sg = "low".equals(preset) ? 0 : ("balanced".equals(preset) ? 1 : 2);
+        int sg = ("low".equals(preset) || isCustom) ? 0 : ("balanced".equals(preset) ? 1 : 2);
         int sgShadow = shadowOff ? 0 : Math.max(1, shadowLow ? 1 : (highShadows ? 2 : 1));
         int sgPost = isCustom ? (cv[10] != 0 ? 2 : 0) : sg;
         int sgEffects = isCustom ? (cv[11] != 0 ? 2 : 0) : sg;

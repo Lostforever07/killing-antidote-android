@@ -1813,6 +1813,32 @@ public class Launcher extends Activity {
         menu[4].setOnClickListener(v -> showScreen(SCREEN_OPTIONS));
         menu[5].setOnClickListener(v -> finish());
         menu[6].setOnClickListener(v -> exportRuntimeLog());
+
+        // Bottom-left GitHub repository pill button
+        LinearLayout ghBtn = new LinearLayout(this);
+        ghBtn.setOrientation(LinearLayout.HORIZONTAL);
+        ghBtn.setGravity(Gravity.CENTER_VERTICAL);
+        ghBtn.setPadding(u(18), u(10), u(22), u(10));
+        ghBtn.setBackground(rounded(Color.argb(195, 16, 18, 24), Color.argb(105, 220, 56, 58), 24));
+        ImageView ghIcon = new ImageView(this);
+        ghIcon.setImageResource(R.drawable.ic_github);
+        ghIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams ghIcoLp = new LinearLayout.LayoutParams(u(34), u(34));
+        ghIcoLp.rightMargin = u(10);
+        ghBtn.addView(ghIcon, ghIcoLp);
+        TextView ghTxt = uiText(23, Color.rgb(236, 239, 244));
+        ghTxt.setText("GitHub");
+        ghTxt.setTypeface(uiFont, Typeface.BOLD);
+        ghBtn.addView(ghTxt);
+        ghBtn.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://github.com/Lostforever07/killing-antidote-android")));
+            } catch (Throwable ignored) {}
+        });
+        int ghW = u(172), ghH = u(58);
+        place(home, ghBtn, contentX, screenH - ghH - u(26), ghW, ghH);
+
         screenRoots[SCREEN_HOME] = home;
         place(root, home, 0, 0, screenW, screenH);
 
@@ -2113,12 +2139,12 @@ public class Launcher extends Activity {
         advHeader.setOrientation(LinearLayout.HORIZONTAL);
         advHeader.setGravity(Gravity.CENTER_VERTICAL);
         advHeader.setPadding(u(26), u(20), u(26), u(20));
-        advHeader.setBackground(rounded(Color.argb(228, 18, 28, 25), Color.argb(70, 230, 198, 122), 14));
-        TextView advTitle = uiText(26, Color.rgb(166, 179, 172));
+        advHeader.setBackground(rounded(Color.argb(228, 16, 18, 24), Color.argb(85, 220, 56, 58), 14));
+        TextView advTitle = uiText(26, Color.rgb(220, 224, 232));
         advTitle.setText("ADVANCED");
         advTitle.setLetterSpacing(0.10f);
         advHeader.addView(advTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        final TextView advToggleTxt = uiText(25, Color.rgb(230, 198, 122));
+        final TextView advToggleTxt = uiText(25, Color.rgb(232, 74, 76));
         advToggleTxt.setText("Show v");
         advHeader.addView(advToggleTxt);
         LinearLayout.LayoutParams advHlp = new LinearLayout.LayoutParams(
@@ -3777,67 +3803,16 @@ public class Launcher extends Activity {
         tkaEditor.setEditMode(true);
         root.addView(tkaEditor, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(8), dp(3), dp(8), dp(3));
-        bar.setBackgroundColor(Color.argb(225, 18, 18, 24));
-        android.widget.SeekBar opacity = new android.widget.SeekBar(this);
-        opacity.setMax(80); // 20..100%
-        opacity.setProgress(Math.round(tkaEditor.getOpacity() * 100) - 20);
-        opacity.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(android.widget.SeekBar sb, int v, boolean u) {
-                tkaEditor.setOpacity((v + 20) / 100f);
-            }
-            @Override public void onStartTrackingTouch(android.widget.SeekBar sb) { }
-            @Override public void onStopTrackingTouch(android.widget.SeekBar sb) { }
-        });
-        bar.addView(opacity, new LinearLayout.LayoutParams(0, dp(36), 1f));
-        Button smaller = padEditorButton("-");
-        smaller.setOnClickListener(v -> tkaEditor.adjustSelectedSize(0.9f));
-        bar.addView(smaller);
-        Button bigger = padEditorButton("+");
-        bigger.setOnClickListener(v -> tkaEditor.adjustSelectedSize(1.1f));
-        bar.addView(bigger);
-        Button reset = padEditorButton(getString(R.string.btn_pad_editor_reset));
-        reset.setOnClickListener(v -> {
-            tkaEditor.resetCustom();
-            opacity.setProgress(65);
-        });
-        bar.addView(reset);
-        Button cancel = padEditorButton("\u2190 " + getString(R.string.btn_pad_editor_cancel));
-        bar.addView(cancel);
-        Button done = padEditorButton(getString(R.string.btn_pad_editor_done));
-        bar.addView(done);
-        TextView hint = new TextView(this);
-        hint.setText("Tap & drag any TKA button or stick - tap -/+ to resize - slider = opacity");
-        hint.setTypeface(uiFont);
-        hint.setTextColor(CREAM_DIM);
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        hint.setSingleLine(true);
-        hint.setClickable(false);
-        hint.setFocusable(false);
-        FrameLayout.LayoutParams hintLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        hintLp.topMargin = dp(43);
-        root.addView(hint, hintLp);
-        int barWidth = Math.min(dp(560), getResources().getDisplayMetrics().widthPixels - dp(12));
-        FrameLayout.LayoutParams barLp = new FrameLayout.LayoutParams(
-                barWidth, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        barLp.topMargin = dp(2);
-        root.addView(bar, barLp);
+        TkaControlsEditorPanel.attach(this, root, tkaEditor,
+                this::closePadEditor,
+                () -> {
+                    closePadEditor();
+                    showStatus(R.string.pad_editor_saved);
+                });
         ViewGroup content = findViewById(android.R.id.content);
         content.addView(root, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         padEditorRoot = root;
-        cancel.setOnClickListener(v -> closePadEditor());
-        done.setOnClickListener(v -> {
-            tkaEditor.saveCustom();
-            closePadEditor();
-            showStatus(R.string.pad_editor_saved);
-        });
     }
 
     private Button padEditorButton(CharSequence text) {

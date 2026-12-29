@@ -61,7 +61,13 @@ final class TkaTouchView extends View implements TouchOverlay {
     private static final int VK_A = 0x41;
     private static final int VK_S = 0x53;
     private static final int VK_D = 0x44;
+    private static final int VK_ESCAPE = 0x1B;
+    private static final int VK_LEFT   = 0x25;
+    private static final int VK_UP     = 0x26;
+    private static final int VK_RIGHT  = 0x27;
+    private static final int VK_DOWN   = 0x28;
     private static final float WASD_DEADZONE = 0.24f;
+    private static final float MENU_ARROW_DEADZONE = 0.45f;
     private static final float LOOK_BASE_X = 1.35f;
     private static final float LOOK_BASE_Y = 1.10f;
     private float cameraSens = 1.0f;
@@ -101,8 +107,10 @@ final class TkaTouchView extends View implements TouchOverlay {
     private float stickCx, stickCy, stickR;
     private float thumbX, thumbY;
     private int stickPtr = -1;
-    private float lx, ly; // XInput left stick [-1..1], +ly = up (menu mode)
+    private float lx, ly; // Kept 0 in menu mode (Arrow keys drive UE4 menus cleanly)
     private boolean wasdW, wasdA, wasdS, wasdD; // Gameplay WASD movement state
+    private boolean arrU, arrL, arrD, arrR;     // Menu keyboard Arrow keys state
+    private final Map<Integer, Integer> ptrEscKey = new HashMap<>();
 
     // Active pointer tracking
     private final Map<Integer, Btn> ptrBtn = new HashMap<>();
@@ -117,6 +125,7 @@ final class TkaTouchView extends View implements TouchOverlay {
     private Btn editSelectedBtn;
     private boolean editSelectedStick;
     private float editDragDx, editDragDy;
+    private Runnable onSelectionChanged;
 
     // Reusable paints & rects
     private final Paint bmpPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -173,7 +182,7 @@ final class TkaTouchView extends View implements TouchOverlay {
         addBtn(ctx, "SPRINT",   "LS",      COL_NEU, R.drawable.tka_btn_sprint,     0.095f, 0.100f, 0.104f, 0.090f, LS,         false);
         addBtn(ctx, "CROUCH",   "RS",      COL_NEU, R.drawable.tka_btn_crouch,     0.208f, 0.100f, 0.104f, 0.090f, RS,         false);
         addBtn(ctx, "JUMP",     "Y",       COL_Y,   0,                             0.316f, 0.100f, 0.090f, 0.084f, Y,          false);
-        addBtn(ctx, "PAUSE",    "START",   COL_NEU, 0,                             0.415f, 0.100f, 0.090f, 0.084f, START,      false);
+        addBtn(ctx, "PAUSE",    "ESC",     COL_NEU, 0,                             0.415f, 0.100f, 0.090f, 0.084f, START,      false);
         addBtn(ctx, "WEAPONS",  "D\u2192", COL_NEU, R.drawable.tka_btn_weapons,    0.524f, 0.103f, 0.088f, 0.153f, DPAD_RIGHT, false);
         addBtn(ctx, "LIGHT",    "D\u2193", COL_NEU, R.drawable.tka_btn_flashlight, 0.812f, 0.101f, 0.085f, 0.148f, DPAD_DOWN,  false);
         addBtn(ctx, "PHONE",    "LB+BK",   COL_NEU, R.drawable.tka_btn_phone,      0.932f, 0.101f, 0.085f, 0.148f, LB | BACK,  false);
@@ -188,7 +197,7 @@ final class TkaTouchView extends View implements TouchOverlay {
         addBtn(ctx, "DODGE",    "B",       COL_B,   R.drawable.tka_btn_dodge,      0.920f, 0.869f, 0.109f, 0.188f, B,          false);
 
         addBtn(ctx, "INTERACT", "A",       COL_A,   R.drawable.tka_btn_interact,   0.352f, 0.870f, 0.094f, 0.164f, A,          false);
-        addBtn(ctx, "INV",      "BACK",    COL_NEU, R.drawable.tka_btn_inventory,  0.499f, 0.884f, 0.086f, 0.153f, BACK,       false);
+        addBtn(ctx, "INV",      "INV",     COL_NEU, R.drawable.tka_btn_inventory,  0.499f, 0.884f, 0.086f, 0.153f, BACK,       false);
         addBtn(ctx, "GRENADE",  "LB+RT",   COL_NEU, R.drawable.tka_btn_grenade,    0.632f, 0.884f, 0.088f, 0.153f, LB | RT,    false);
 
         loadCustom();
@@ -227,17 +236,57 @@ final class TkaTouchView extends View implements TouchOverlay {
         invalidate();
     }
 
-    void adjustSelectedSize(float mult) {
+    void setOnSelectionChangedListener(Runnable r) { onSelectionChanged = r; }
+
+    String getSelectedName() {
+        if (editSelectedStick) return "STICK";
+        if (editSelectedBtn != null) return editSelectedBtn.label;
+        return "ALL";
+    }
+
+    float getSelectedScale() {
+        if (editSelectedStick) return stickScale;
+        if (editSelectedBtn != null) return editSelectedBtn.scale;
+        return stickScale;
+    }
+
+    void setSelectedScale(float sc) {
+        float clamped = Math.max(0.55f, Math.min(1.65f, sc));
         if (editSelectedStick) {
-            stickScale = Math.max(0.55f, Math.min(1.65f, stickScale * mult));
+            stickScale = clamped;
         } else if (editSelectedBtn != null) {
-            editSelectedBtn.scale = Math.max(0.55f, Math.min(1.65f, editSelectedBtn.scale * mult));
+            editSelectedBtn.scale = clamped;
         } else {
-            stickScale = Math.max(0.55f, Math.min(1.65f, stickScale * mult));
-            for (Btn b : buttons) b.scale = Math.max(0.55f, Math.min(1.65f, b.scale * mult));
+            stickScale = clamped;
+            for (Btn b : buttons) b.scale = clamped;
         }
         relayout(getWidth(), getHeight());
         invalidate();
+    }
+
+    void nudgeSelected(float dxNorm, float dyNorm) {
+        if (editSelectedStick) {
+            stickNx = Math.max(0.04f, Math.min(0.96f, stickNx + dxNorm));
+            stickNy = Math.max(0.08f, Math.min(0.94f, stickNy + dyNorm));
+        } else if (editSelectedBtn != null) {
+            editSelectedBtn.nx = Math.max(0.04f, Math.min(0.96f, editSelectedBtn.nx + dxNorm));
+            editSelectedBtn.ny = Math.max(0.08f, Math.min(0.94f, editSelectedBtn.ny + dyNorm));
+        } else {
+            return;
+        }
+        relayout(getWidth(), getHeight());
+        invalidate();
+    }
+
+    void reloadCustom() {
+        resetCustom();
+        loadCustom();
+        relayout(getWidth(), getHeight());
+        invalidate();
+    }
+
+    void adjustSelectedSize(float mult) {
+        setSelectedScale(getSelectedScale() * mult);
     }
 
     void resetCustom() {
@@ -466,6 +515,13 @@ final class TkaTouchView extends View implements TouchOverlay {
         if (d != wasdD) { wasdD = d; sendKey(VK_D, d); }
     }
 
+    private void setMenuArrows(boolean u, boolean l, boolean d, boolean r) {
+        if (u != arrU) { arrU = u; sendKey(VK_UP, u); }
+        if (l != arrL) { arrL = l; sendKey(VK_LEFT, l); }
+        if (d != arrD) { arrD = d; sendKey(VK_DOWN, d); }
+        if (r != arrR) { arrR = r; sendKey(VK_RIGHT, r); }
+    }
+
     private void applyLookDelta(float dx, float dy, int w, int h) {
         if (w <= 0 || h <= 0) return;
         float ndx = (dx / (float) w) * LOOK_BASE_X * cameraSens;
@@ -492,10 +548,15 @@ final class TkaTouchView extends View implements TouchOverlay {
 
         if (isMenuCursorActive()) {
             setWasd(false, false, false, false);
-            lx = nx;
-            ly = ny;
-            publishPad();
+            if (lx != 0f || ly != 0f) {
+                lx = 0f;
+                ly = 0f;
+                publishPad();
+            }
+            setMenuArrows(ny > MENU_ARROW_DEADZONE, nx < -MENU_ARROW_DEADZONE,
+                          ny < -MENU_ARROW_DEADZONE, nx > MENU_ARROW_DEADZONE);
         } else {
+            setMenuArrows(false, false, false, false);
             if (lx != 0f || ly != 0f) {
                 lx = 0f;
                 ly = 0f;
@@ -510,6 +571,7 @@ final class TkaTouchView extends View implements TouchOverlay {
         thumbX = stickCx;
         thumbY = stickCy;
         setWasd(false, false, false, false);
+        setMenuArrows(false, false, false, false);
         lx = 0f;
         ly = 0f;
         publishPad();
@@ -536,6 +598,7 @@ final class TkaTouchView extends View implements TouchOverlay {
                     editSelectedBtn = null;
                     editSelectedStick = false;
                 }
+                if (onSelectionChanged != null) onSelectionChanged.run();
                 invalidate();
                 return true;
             }
@@ -584,6 +647,10 @@ final class TkaTouchView extends View implements TouchOverlay {
                 if (hit != null) {
                     ptrBtn.put(pid, hit);
                     publishPad();
+                    if (isMenuCursorActive() && ((hit.padBits & (START | B)) != 0)) {
+                        ptrEscKey.put(pid, VK_ESCAPE);
+                        sendKey(VK_ESCAPE, true);
+                    }
                     if (hit.dragLook) {
                         refreshCameraSens();
                         ptrLook.put(pid, new float[]{x, y});
@@ -635,6 +702,8 @@ final class TkaTouchView extends View implements TouchOverlay {
                     clearInput("cancel");
                 } else {
                     if (pid == stickPtr) releaseStick();
+                    Integer escVk = ptrEscKey.remove(pid);
+                    if (escVk != null) sendKey(escVk, false);
                     if (ptrBtn.remove(pid) != null) publishPad();
                     boolean wasLook = ptrLook.remove(pid) != null;
                     if (wasLook && ptrLook.isEmpty()) {
@@ -668,6 +737,9 @@ final class TkaTouchView extends View implements TouchOverlay {
         thumbX = stickCx;
         thumbY = stickCy;
         setWasd(false, false, false, false);
+        setMenuArrows(false, false, false, false);
+        for (Integer vk : ptrEscKey.values()) sendKey(vk, false);
+        ptrEscKey.clear();
         lx = 0f;
         ly = 0f;
         ptrBtn.clear();

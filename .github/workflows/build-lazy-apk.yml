@@ -20,6 +20,7 @@ on:
     paths-ignore:
       - '**.md'
       - 'LICENSE'
+      - 'docs/**'
   workflow_dispatch:
     inputs:
       publish_release:
@@ -440,12 +441,12 @@ jobs:
         run: |
           TAG="${{ github.event.inputs.release_tag || 'v1.2.0' }}"
           APK=$(ls out/*.apk | head -n 1)
-          NOTES="**On-device precompiled AOT only** (no Lazy JIT, no JIT during gameplay; zero copyrighted game files). Bring your own legal PC copy: import your **PC Shadow of the Tomb Raider (DirectX 11)** folder or ZIP/ZIP64 pack, and on first launch your phone precompiles your own \`SOTTR.exe\` to ARM64 (Cranelift) and locks the local cache before the game starts. Graphics via DXVK 2.7.1 (modern-dxvk, DXVK-only). No game files, AOT cache, or saves are included or shared. See CHANGELOG.md for what changed and what is not yet device-proven. https://github.com/Rinto02/shadow-of-the-tomb-raider-android"
+          NOTES="**On-device precompiled AOT only** (no JIT during gameplay; zero copyrighted game files). Bring your own legal PC copy: import your **PC The Killing Antidote (v0.6.3e, DirectX 11)** folder or ZIP pack, and on first launch your phone precompiles your own \`TheKillingAntidote-Win64-Shipping.exe\` to ARM64 (Cranelift) and locks the local cache before the game starts. Graphics via DXVK 2.7.1. No game files, AOT cache, or saves are included or shared. https://github.com/Lostforever07/killing-antidote-android"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists — refusing to clobber canonically signed release APK with ephemeral CI key."
+            echo "Release $TAG already exists - refusing to clobber canonically signed release APK with ephemeral CI key."
             exit 0
           else
             gh release create "$TAG" "$APK" out/SHA256SUMS.txt \
-              --title "Shadow of the Tomb Raider Android — AOT ($TAG)" \
+              --title "The Killing Antidote Android - AOT ($TAG)" \
               --notes "$NOTES"
           fi

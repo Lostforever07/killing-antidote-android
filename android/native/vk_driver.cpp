@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 #ifdef SOTTR_ADRENOTOOLS
 #include <adrenotools/driver.h>
 #include <vulkan/vulkan.h>
@@ -141,8 +142,8 @@ static std::string querySystemVulkanGpu(uint32_t* outVendorId, uint32_t* outApiV
                     if (outVendorId) *outVendorId = props.vendorID;
                     if (outApiVersion) *outApiVersion = props.apiVersion;
                     name = props.deviceName;
+                    VkPhysicalDeviceFeatures feats{};
                     if (getFeats) {
-                        VkPhysicalDeviceFeatures feats{};
                         getFeats(dev, &feats);
                         g_vk_has_bc = feats.textureCompressionBC ? 1 : 0;
                     }
@@ -151,6 +152,41 @@ static std::string querySystemVulkanGpu(uint32_t* outVendorId, uint32_t* outApiV
                                   VK_API_VERSION_MAJOR(props.apiVersion),
                                   VK_API_VERSION_MINOR(props.apiVersion),
                                   g_vk_has_bc);
+                    if (g_vk_has_bc == 0 || props.vendorID == 0x13b5) {
+                        w64_log_error("[driver] sys-vk-feats geo=%d tess=%d dualSrc=%d dClamp=%d dBias=%d nonSolid=%d indBlend=%d clip=%d cull=%d mVp=%d imgCubeArr=%d",
+                                      (int)feats.geometryShader, (int)feats.tessellationShader,
+                                      (int)feats.dualSrcBlend, (int)feats.depthClamp,
+                                      (int)feats.depthBiasClamp, (int)feats.fillModeNonSolid,
+                                      (int)feats.independentBlend, (int)feats.shaderClipDistance,
+                                      (int)feats.shaderCullDistance, (int)feats.multiViewport,
+                                      (int)feats.imageCubeArray);
+                        auto enumExts = reinterpret_cast<PFN_vkEnumerateDeviceExtensionProperties>(
+                                gipa(inst, "vkEnumerateDeviceExtensionProperties"));
+                        if (enumExts) {
+                            uint32_t extCount = 0;
+                            if (enumExts(dev, nullptr, &extCount, nullptr) == VK_SUCCESS && extCount > 0) {
+                                std::vector<VkExtensionProperties> exts(extCount);
+                                if (enumExts(dev, nullptr, &extCount, exts.data()) == VK_SUCCESS) {
+                                    auto hasExt = [&](const char* n) -> int {
+                                        for (const auto& e : exts)
+                                            if (std::strcmp(e.extensionName, n) == 0) return 1;
+                                        return 0;
+                                    };
+                                    w64_log_error("[driver] sys-vk-exts count=%u maint5=%d rob2=%d xfb=%d cBorder=%d eds3=%d gpl=%d dClip=%d lsKhr=%d lsExt=%d",
+                                                  extCount,
+                                                  hasExt("VK_KHR_maintenance5"),
+                                                  hasExt("VK_EXT_robustness2"),
+                                                  hasExt("VK_EXT_transform_feedback"),
+                                                  hasExt("VK_EXT_custom_border_color"),
+                                                  hasExt("VK_EXT_extended_dynamic_state3"),
+                                                  hasExt("VK_EXT_graphics_pipeline_library"),
+                                                  hasExt("VK_EXT_depth_clip_enable"),
+                                                  hasExt("VK_KHR_load_store_op_none"),
+                                                  hasExt("VK_EXT_load_store_op_none"));
+                                }
+                            }
+                        }
+                    }
                 }
                 if (destroyInst) destroyInst(inst, nullptr);
             }

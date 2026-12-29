@@ -21,9 +21,15 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.graphics.Typeface;
+import android.util.TypedValue;
+import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.RelativeLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 import org.libsdl.app.SDLActivity;
@@ -46,8 +52,14 @@ public class SottrActivity extends SDLActivity {
         if (in != null && in.hasExtra(extra)) return in.getBooleanExtra(extra, !Launcher.PREF_PERF_LATENCY.equals(prefKey));
         return Launcher.perfPref(prefs, prefKey);
     }
-    private TouchOverlay padView; // NativePadView (default) or Classic PadView
+    private TouchOverlay padView; // TkaTouchView
+    private TkaTouchView tkaTouchView;
     private HudView hudView;
+    private boolean userTouchHidden = false;
+    private FrameLayout sidebarBackdrop;
+    private FrameLayout liveEditorHost;
+    private TextView sidebarTouchVal;
+    private TextView sidebarHudVal;
     private String touchLayout = Launcher.TOUCH_LAYOUT_NATIVE;
     private boolean padPopup = true;
     private TextView padPopupView;
@@ -237,7 +249,7 @@ public class SottrActivity extends SDLActivity {
             touchLog("[touch] touch-gamepad-hide-v1 device " + PadView.touchDeviceDiagnostic(d)
                     + " reason=" + why);
         }
-        padView.setHiddenForGamepad(externalPads > 0, why);
+        padView.setHiddenForGamepad(externalPads > 0 || userTouchHidden, why);
         touchLog("[touch] touch-gamepad-hide-v1 decision reason=" + why
                 + " external-pads=" + externalPads
                 + " touch=" + (externalPads > 0 ? "hidden" : "visible")
@@ -627,6 +639,7 @@ public class SottrActivity extends SDLActivity {
                 : prefs.getBoolean(Launcher.PREF_PAD_POPUP, true);
         if (mLayout != null) {
             TkaTouchView tkaPad = new TkaTouchView(this);
+            tkaTouchView = tkaPad;
             padView = tkaPad;
             View touchView = tkaPad;
             touchLog("[touch] " + NativePadView.MARKER + " layout=" + touchLayout
@@ -933,6 +946,13 @@ public class SottrActivity extends SDLActivity {
             }
         }
         SDLSurface.setRenderSize(rs[0], rs[1]); // mouse/pen in render pixels
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                        android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                        this::handleSystemBack);
+            } catch (Throwable ignored) { }
+        }
         if (Launcher.LOG) Log.i("SOTTRRecomp", "[gfx] gfx-real-v1 res=" + RenderRes.normalizeResMode(resMode)
                 + " render=" + rs[0] + "x" + rs[1] + " panel=" + panel[0] + "x" + panel[1]
                 + " preset=" + preset + " aa=" + aa + " motionblur=" + (motionBlur ? 1 : 0)
@@ -954,11 +974,279 @@ public class SottrActivity extends SDLActivity {
         boolean padSource = (allSources & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
                 || (allSources & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
         if (kc == KeyEvent.KEYCODE_BACK && !padSource) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN) nativeKey(0x1B /* VK_ESCAPE */, true);
-            else if (event.getAction() == KeyEvent.ACTION_UP) nativeKey(0x1B /* VK_ESCAPE */, false);
+            if (event.getAction() == KeyEvent.ACTION_UP) handleSystemBack();
             return true;
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    private void handleSystemBack() {
+        runOnUiThread(() -> {
+            if (liveEditorHost != null) {
+                closeLiveTouchEditor(false);
+                return;
+            }
+            if (sidebarBackdrop != null && sidebarBackdrop.getVisibility() == View.VISIBLE) {
+                closeSidebar();
+            } else {
+                openSidebar();
+            }
+        });
+    }
+
+    private void openSidebar() {
+        if (mLayout == null) return;
+        if (sidebarBackdrop == null) buildSidebar();
+        if (padView != null) padView.clearInput("sidebar-open");
+        refreshSidebarLabels();
+        sidebarBackdrop.setVisibility(View.VISIBLE);
+        sidebarBackdrop.bringToFront();
+    }
+
+    private void closeSidebar() {
+        if (sidebarBackdrop != null) sidebarBackdrop.setVisibility(View.GONE);
+    }
+
+    private void refreshSidebarLabels() {
+        if (sidebarTouchVal != null) {
+            sidebarTouchVal.setText(userTouchHidden ? "OFF" : "ON");
+            sidebarTouchVal.setTextColor(userTouchHidden ? Color.rgb(170, 174, 182) : Color.rgb(110, 235, 130));
+        }
+        if (sidebarHudVal != null) {
+            boolean on = hudView != null && hudView.getVisibility() == View.VISIBLE;
+            sidebarHudVal.setText(on ? "ON" : "OFF");
+            sidebarHudVal.setTextColor(on ? Color.rgb(110, 235, 130) : Color.rgb(170, 174, 182));
+        }
+    }
+
+    private void openLiveTouchEditor() {
+        if (mLayout == null || tkaTouchView == null || liveEditorHost != null) return;
+        closeSidebar();
+        userTouchHidden = false;
+        tkaTouchView.setEditMode(true);
+        FrameLayout host = new FrameLayout(this);
+        host.setClickable(false);
+        TkaControlsEditorPanel.attach(this, host, tkaTouchView,
+                () -> closeLiveTouchEditor(false),
+                () -> closeLiveTouchEditor(true));
+        mLayout.addView(host, new RelativeLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        liveEditorHost = host;
+    }
+
+    private void closeLiveTouchEditor(boolean saved) {
+        if (liveEditorHost != null && mLayout != null) {
+            mLayout.removeView(liveEditorHost);
+            liveEditorHost = null;
+        }
+        if (tkaTouchView != null) {
+            tkaTouchView.setEditMode(false);
+            if (!saved) tkaTouchView.reloadCustom();
+        }
+        refreshTouchVisibility("live-editor-close");
+    }
+
+    private void toggleHudLive() {
+        SharedPreferences prefs = getSharedPreferences(Launcher.PREFS, MODE_PRIVATE);
+        if (hudView == null && mLayout != null) {
+            hudView = new HudView(this);
+            RelativeLayout.LayoutParams hlp = new RelativeLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            hlp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+            hlp.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
+            hlp.topMargin = Math.round(4 * getResources().getDisplayMetrics().density);
+            hlp.rightMargin = Math.round(72 * getResources().getDisplayMetrics().density);
+            mLayout.addView(hudView, hlp);
+            hudView.start();
+            prefs.edit().putBoolean(Launcher.PREF_HUD, true).apply();
+        } else if (hudView != null) {
+            boolean show = hudView.getVisibility() != View.VISIBLE;
+            hudView.setVisibility(show ? View.VISIBLE : View.GONE);
+            if (show) hudView.start(); else hudView.stop();
+            prefs.edit().putBoolean(Launcher.PREF_HUD, show).apply();
+        }
+        refreshSidebarLabels();
+    }
+
+    private void toggleTouchLive() {
+        userTouchHidden = !userTouchHidden;
+        if (tkaTouchView != null) {
+            tkaTouchView.setVisibility(userTouchHidden ? View.GONE : View.VISIBLE);
+            if (userTouchHidden) tkaTouchView.clearInput("sidebar-hide");
+        }
+        refreshSidebarLabels();
+    }
+
+    private void sendEscTap() {
+        closeSidebar();
+        try {
+            nativeKey(0x1B, true);
+            padHandler.postDelayed(() -> {
+                try { nativeKey(0x1B, false); } catch (Throwable ignored) { }
+            }, 60);
+        } catch (Throwable ignored) { }
+    }
+
+    private void buildSidebar() {
+        float dens = getResources().getDisplayMetrics().density;
+        FrameLayout backdrop = new FrameLayout(this);
+        backdrop.setBackgroundColor(Color.argb(120, 0, 0, 0));
+        backdrop.setClickable(true);
+        backdrop.setOnClickListener(v -> closeSidebar());
+
+        int cardW = Math.min(Math.round(286 * dens),
+                Math.round(getResources().getDisplayMetrics().widthPixels * 0.44f));
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(Math.round(16 * dens), Math.round(16 * dens),
+                Math.round(16 * dens), Math.round(16 * dens));
+        card.setClickable(true);
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(Color.argb(240, 18, 20, 26));
+        cardBg.setCornerRadius(18 * dens);
+        cardBg.setStroke(Math.max(1, Math.round(dens)), Color.argb(95, 220, 56, 58));
+        card.setBackground(cardBg);
+
+        TextView hdr = new TextView(this);
+        hdr.setText("THE KILLING ANTIDOTE");
+        hdr.setTextColor(Color.rgb(242, 244, 248));
+        hdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        hdr.setTypeface(Typeface.DEFAULT_BOLD);
+        hdr.setLetterSpacing(0.08f);
+        card.addView(hdr);
+
+        TextView sub = new TextView(this);
+        sub.setText("In-Game Quick Menu");
+        sub.setTextColor(Color.rgb(165, 170, 182));
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subLp.bottomMargin = Math.round(12 * dens);
+        card.addView(sub, subLp);
+
+        ScrollView sv = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+
+        list.addView(sidebarButton("Resume Game", true, dens, v -> closeSidebar()));
+        list.addView(sidebarButton("Send ESC (Game Menu)", false, dens, v -> sendEscTap()));
+        list.addView(sidebarButton("Edit Touch Controls", false, dens, v -> openLiveTouchEditor()));
+
+        // Live toggles
+        LinearLayout touchRow = sidebarToggleRow("Touch Controls", dens, v -> toggleTouchLive());
+        sidebarTouchVal = (TextView) touchRow.getChildAt(1);
+        list.addView(touchRow);
+
+        LinearLayout hudRow = sidebarToggleRow("Performance HUD", dens, v -> toggleHudLive());
+        sidebarHudVal = (TextView) hudRow.getChildAt(1);
+        list.addView(hudRow);
+
+        // Live Camera Sensitivity slider
+        final SharedPreferences prefs = getSharedPreferences(Launcher.PREFS, MODE_PRIVATE);
+        int curSens = prefs.getInt("camera_sens_pct", 100);
+        LinearLayout sensBox = new LinearLayout(this);
+        sensBox.setOrientation(LinearLayout.VERTICAL);
+        sensBox.setPadding(Math.round(12 * dens), Math.round(8 * dens),
+                Math.round(12 * dens), Math.round(8 * dens));
+        GradientDrawable sbBg = new GradientDrawable();
+        sbBg.setColor(Color.argb(185, 28, 31, 40));
+        sbBg.setCornerRadius(10 * dens);
+        sensBox.setBackground(sbBg);
+        LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sblp.bottomMargin = Math.round(8 * dens);
+        final TextView sensTv = new TextView(this);
+        sensTv.setText("Camera Sensitivity: " + curSens + "%");
+        sensTv.setTextColor(Color.rgb(225, 228, 234));
+        sensTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        sensBox.addView(sensTv);
+        SeekBar sensSeek = new SeekBar(this);
+        sensSeek.setMax(275); // 25..300%
+        sensSeek.setProgress(Math.max(0, Math.min(275, curSens - 25)));
+        sensSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar sb, int v, boolean fromUser) {
+                int pct = 25 + v;
+                sensTv.setText("Camera Sensitivity: " + pct + "%");
+                if (fromUser) prefs.edit().putInt("camera_sens_pct", pct).apply();
+            }
+            @Override public void onStartTrackingTouch(SeekBar sb) {}
+            @Override public void onStopTrackingTouch(SeekBar sb) {}
+        });
+        sensBox.addView(sensSeek);
+        list.addView(sensBox, sblp);
+
+        list.addView(sidebarButton("Exit to Launcher", false, dens, v -> {
+            closeSidebar();
+            finish();
+        }));
+
+        sv.addView(list);
+        card.addView(sv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
+                cardW, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.LEFT);
+        int m = Math.round(12 * dens);
+        clp.setMargins(m, m, m, m);
+        backdrop.addView(card, clp);
+
+        backdrop.setVisibility(View.GONE);
+        mLayout.addView(backdrop, new RelativeLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        sidebarBackdrop = backdrop;
+    }
+
+    private Button sidebarButton(String text, boolean primary, float dens, View.OnClickListener click) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
+        b.setPadding(Math.round(14 * dens), Math.round(10 * dens),
+                Math.round(14 * dens), Math.round(10 * dens));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(primary ? Color.argb(230, 198, 42, 46) : Color.argb(190, 32, 36, 46));
+        bg.setCornerRadius(10 * dens);
+        bg.setStroke(Math.max(1, Math.round(dens)),
+                primary ? Color.argb(180, 255, 115, 118) : Color.argb(55, 255, 255, 255));
+        b.setBackground(bg);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Math.round(8 * dens);
+        b.setLayoutParams(lp);
+        b.setOnClickListener(click);
+        return b;
+    }
+
+    private LinearLayout sidebarToggleRow(String label, float dens, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Math.round(14 * dens), Math.round(11 * dens),
+                Math.round(14 * dens), Math.round(11 * dens));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.argb(190, 32, 36, 46));
+        bg.setCornerRadius(10 * dens);
+        bg.setStroke(Math.max(1, Math.round(dens)), Color.argb(55, 255, 255, 255));
+        row.setBackground(bg);
+        TextView tvL = new TextView(this);
+        tvL.setText(label);
+        tvL.setTextColor(Color.WHITE);
+        tvL.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvL.setTypeface(Typeface.DEFAULT_BOLD);
+        row.addView(tvL, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView tvV = new TextView(this);
+        tvV.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvV.setTypeface(Typeface.DEFAULT_BOLD);
+        row.addView(tvV);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Math.round(8 * dens);
+        row.setLayoutParams(lp);
+        row.setOnClickListener(click);
+        return row;
     }
 
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {

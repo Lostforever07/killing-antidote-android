@@ -1,34 +1,60 @@
 <p align="center">
-  <img src="android/app/src/main/res/drawable-nodpi/tka_logo.png" width="420" alt="The Killing Antidote" />
+  <img src="android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png" width="160" alt="The Killing Antidote Android Icon" />
 </p>
 
-<h1 align="center">The Killing Antidote - Android ARM64</h1>
+<h1 align="center">The Killing Antidote Android</h1>
 
 <p align="center">
-  Native ARM64 Android port of <strong>The Killing Antidote</strong> (PC Steam, DirectX 11).
+  Native ARM64 Android port of <strong>The Killing Antidote</strong> (PC / DirectX 11, Unreal Engine 4) with on-device AOT compilation, DXVK 2.7.1, custom touch controls, and controller support.
 </p>
 
-> **Notice:** This repository and its releases contain no game assets or copyrighted files. You must provide your own legally owned PC copy of *The Killing Antidote*.
+<p align="center">
+  <a href="https://github.com/Lostforever07/killing-antidote-android/releases"><img src="https://img.shields.io/github/v/release/Lostforever07/killing-antidote-android?style=flat-square&color=dc383a" alt="Latest Release" /></a>
+  <img src="https://img.shields.io/badge/Platform-Android%20ARM64-3ddc84?style=flat-square" alt="Android ARM64" />
+  <img src="https://img.shields.io/badge/Graphics-Vulkan%20%2F%20DXVK%202.7.1-blue?style=flat-square" alt="DXVK 2.7.1" />
+  <img src="https://img.shields.io/badge/License-MIT-lightgrey?style=flat-square" alt="MIT License" />
+</p>
 
-## Architecture
-- **Execution:** x86-64 to ARM64 Cranelift JIT/AOT engine (`SE64_JIT_TSO=2`) with a clean-room Win64 runtime.
-- **Graphics:** DXVK-Native 2.7.1 (DirectX 11 to Vulkan) with Qualcomm SGSR spatial upscaling and Android ADPF / GameMode integration.
-- **Compatibility:** Full Win64 IAT coverage for `TheKillingAntidote-Win64-Shipping.exe`, PhysX3 / APEX / NvCloth, and `tbb12.dll`.
-- **Android 16 Ready:** 16 KB ELF page alignment (`-Wl,-z,max-page-size=16384`).
+> **No game files are included.** You must supply your own legal PC copy of *The Killing Antidote* (available on [Steam](https://store.steampowered.com/app/2254890/The_Killing_Antidote/) by MetalStar Studio). On first launch, the app compiles your local PC executable directly on your phone into an ARM64 cache.
 
-## Features
-- **Graphics Configuration:** In-launcher UE4 `Engine.ini` tuning for resolution scale, 30/45/60 FPS caps, cloth physics, ambient occlusion, volumetric fog, reflections, shadows, and draw distance.
-- **Touch Controls:** Custom HUD mapped to PC keyboard and mouse controls with mobile-tuned camera sensitivity and multi-touch aim/fire.
-- **Mod Manager:** Built-in Unreal `.pak` manager supporting `.pak`, `.zip`, and `.7z` imports with instant enable/disable toggling.
+## Screenshots
 
-## Usage
-1. Place your PC copy of *The Killing Antidote* in `/sdcard/Download/The Killing Antidote` or `/sdcard/TheKillingAntidote/Game`.
-2. Download and install the APK from **Actions -> Artifacts**.
-3. Grant storage access, configure graphics options in the launcher, and launch the game.
+| | |
+| :---: | :---: |
+| <img src="docs/screenshots/tka_01.png" width="420" alt="Character Detail 60 FPS" /> | <img src="docs/screenshots/tka_02.png" width="420" alt="Lab Doorway 59 FPS" /> |
+| <img src="docs/screenshots/tka_03.png" width="420" alt="Red Corridor 60 FPS" /> | <img src="docs/screenshots/tka_04.jpg" width="420" alt="Gameplay Vault 60 FPS" /> |
 
-## Build Status
-- **Target Device:** Poco F7 (Snapdragon 8s Gen 4 / Adreno 825, Turnip Gen8, Android 16).
-- **Current Stage:** Initial bring-up (Build #1).
+## Key Features
 
-## Credits & License
-Licensed under the [MIT License](LICENSE). Built with Cranelift, DXVK, Qualcomm SGSR1, and upstream Win64 Android runtime work (`zwaetschge` / `shadow-of-the-tomb-raider-android` contributors). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licenses.
+- **Native ARM64 Performance**: Full on-device ahead-of-time (AOT) compilation with zero JIT stutter during gameplay.
+- **Modern Vulkan Graphics**: Powered by DXVK 2.7.1 with custom Vulkan driver manager (Turnip / PanVK / System driver), SGSR1 & FSR1 upscaling, TAA / FXAA anti-aliasing, and optional frame generation.
+- **Mobile-First Controls**: Custom translucent touch HUD with 1:1 touch-look camera, hybrid menu navigation, CODM-style draggable/collapsible layout editor, and automatic hiding when a Bluetooth/USB controller is connected.
+- **In-Game Quick Sidebar**: Press the Android Back button in-game to adjust touch controls, camera sensitivity, performance HUD, or send ESC without leaving your session.
+- **Mod & Save Support**: Zero-copy `.pak` mod loader (`Mods/` folder) and automatic local save management.
+
+## Supported Game Version
+
+- **Recommended**: *The Killing Antidote* **v0.6.3e** (latest Steam build `22848365`, DirectX 11 PC version).
+- Other DX11 PC builds may also compile and boot, though `v0.6.3e` is tested and tuned for full performance.
+
+## Tested Devices
+
+| Device | SoC / GPU | Driver | Settings | Performance |
+| :--- | :--- | :--- | :--- | :--- |
+| **Poco F7** | Snapdragon 8s Gen 4 / Adreno 825 | Turnip Gen8 (Patched V41) | 540p + SGSR1, Performance (Low), TAA | **57-60 FPS** (locked 60 FPS in most areas, 35C) |
+| **Infinix X6870** | Dimensity 7300 / Mali-G615 MC2 | PanVK (Mesa 27.0.0) | 540p, Performance (Low), Frame Gen Off | Boots & plays (GPU-limited on 2-core Mali; stock Mali System driver support in progress) |
+
+## Quick Setup
+
+1. Install the latest APK from [Releases](https://github.com/Lostforever07/killing-antidote-android/releases).
+2. Copy your legal PC installation folder of *The Killing Antidote* onto your phone's internal storage (e.g. `/sdcard/TheKillingAntidote/`).
+3. Open the app, tap **PLAY** (or **STORAGE**), and select your game folder containing `TheKillingAntidote-Win64-Shipping.exe`.
+4. *(Recommended)* In **PERFORMANCE**:
+   - **Snapdragon / Adreno**: Use a Turnip driver, **Performance (Low)** preset, **TAA**, and **540p + SGSR1** for locked 60 FPS.
+   - **MediaTek / Mali**: Import a PanVK driver, use **Performance (Low)** preset, and keep **Frame Gen: Off**.
+5. Tap **PLAY**. First launch takes a couple of minutes to build the local ARM64 AOT cache; subsequent launches load in seconds.
+
+## Credits & Legal
+
+- *The Killing Antidote* is developed and published by **MetalStar Studio**. This is an independent, non-commercial compatibility port and is not affiliated with MetalStar Studio.
+- Built on clean-room open-source components (Cranelift, DXVK 2.7.1, SDL3, libadrenotools, and upstream Android porting work). See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and [`LICENSE`](LICENSE) for full attributions and licensing.
