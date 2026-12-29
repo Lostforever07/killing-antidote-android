@@ -1045,8 +1045,11 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     } else if (is_mali) {
         int has_bc = sottrHasVulkanBC();
         setenv("SOTTR_MALI", "1", 1);
-        /* System Mali diagnostic: surface exact DXVK 2.7.1 adapter/extension skip reasons. */
+        /* System Mali diagnostic: surface exact DXVK 2.7.1 adapter/extension skip reasons in stderr.log. */
         setenv("DXVK_LOG_LEVEL", "info", 1);
+        if (!is_malibridge) {
+            setenv("DXVK_LOG_PATH", "none", 1);
+        }
         if (has_bc == 0) {
             setenv("W64_MALI_NO_BC", "1", 1);
             /* #70: Cap decoded textures to 64px on no-BCn Mali to cut SW decode RAM/CPU (killswitch: W64_LOW_TEX=0). */

@@ -513,6 +513,17 @@ impl JitEngine {
                 eprintln!("[mod] WARNING: Sekiro archive target 0x{:x} not compiled; hook skipped", mod_va);
             }
         }
+        let cbd_va = TKA_CBD_VA.load(Ordering::Acquire);
+        if cbd_va != 0 {
+            if let Some((orig_fn, orig_eh)) = self.nt_table.get_tagged(cbd_va) {
+                TKA_CBD_ORIG_FN.store(orig_fn as usize as u64, Ordering::Release);
+                TKA_CBD_ORIG_EH.store(orig_eh, Ordering::Release);
+                self.nt_table.insert_tagged(cbd_va, se_hle_tka_cbd_guard, false);
+                eprintln!("[tka-guard] UObject::ConditionalBeginDestroy guard active at 0x{:x} (cache=v{})", cbd_va, cache::CACHE_VERSION);
+            } else {
+                eprintln!("[tka-guard] WARNING: ConditionalBeginDestroy target 0x{:x} not compiled; guard skipped", cbd_va);
+            }
+        }
         self.link_direct_calls();
         self.aot_locked.store(true, Ordering::Release);
         eprintln!("[aot] precompile done ok={} fail={} panics={} neg_skipped={} total={total} locked=1 (aot-compile-v3 per-target isolation)", st.ok, st.fail, st.panics, st.neg_skipped);
@@ -1081,6 +1092,89 @@ extern "C" fn se_hle_sekiro_archive_hook(c: *mut SeCpu) -> i32 {
     }
 }
 
+// Build #29: Guard UE4 UObject::ConditionalBeginDestroy() (0x141042050) against freed/corrupt
+// vtable dereferences during IncrementalPurgeGarbage on MaliBridge / high-pressure GC frames.
+static TKA_CBD_VA: AtomicU64 = AtomicU64::new(0);
+static TKA_CBD_ORIG_FN: AtomicU64 = AtomicU64::new(0);
+static TKA_CBD_ORIG_EH: AtomicBool = AtomicBool::new(false);
+static TKA_MAIN_IMG_BASE: AtomicU64 = AtomicU64::new(0);
+static TKA_MAIN_IMG_END: AtomicU64 = AtomicU64::new(0);
+static TKA_CBD_SKIPPED: AtomicU64 = AtomicU64::new(0);
+
+extern "C" fn se_hle_tka_cbd_guard(c: *mut SeCpu) -> i32 {
+    unsafe {
+        if c.is_null() {
+            return crate::cpu::SE_TARGET;
+        }
+        let cpu = &mut *c;
+        let this_ptr = cpu.r[1]; // RCX = UObject* this
+        let img_base = TKA_MAIN_IMG_BASE.load(Ordering::Acquire);
+        let img_end = TKA_MAIN_IMG_END.load(Ordering::Acquire);
+        let mut bad = false;
+        let mut vtable: u64 = 0;
+        let mut fn_ptr: u64 = 0;
+        if this_ptr < 0x10000 || this_ptr >= 0x0000_8000_0000_0000 || (this_ptr & 7) != 0 {
+            bad = true;
+        } else {
+            let flags = core::ptr::read_unaligned((this_ptr + 8) as *const u32);
+            if (flags & 0x8000) != 0 {
+                // RF_BeginDestroyed already set: fast-return false (al = 0)
+                cpu.r[0] &= !0xff;
+                let rsp = cpu.r[4];
+                cpu.rip = core::ptr::read_unaligned(rsp as *const u64);
+                cpu.r[4] = rsp.wrapping_add(8);
+                return crate::cpu::SE_OK;
+            }
+            vtable = core::ptr::read_unaligned(this_ptr as *const u64);
+            if vtable < img_base || vtable > img_end.saturating_sub(0x88) || (vtable & 7) != 0 {
+                bad = true;
+            } else {
+                fn_ptr = core::ptr::read_unaligned((vtable + 0x80) as *const u64);
+                if fn_ptr < img_base || fn_ptr >= img_end {
+                    bad = true;
+                }
+            }
+        }
+        if bad {
+            let n = TKA_CBD_SKIPPED.fetch_add(1, Ordering::Relaxed) + 1;
+            if n <= 16 {
+                eprintln!(
+                    "[tka-guard] skipped corrupt UObject::ConditionalBeginDestroy #{n} this=0x{this_ptr:x} vtable=0x{vtable:x} fn=0x{fn_ptr:x}"
+                );
+            }
+            cpu.r[0] &= !0xff;
+            let rsp = cpu.r[4];
+            cpu.rip = core::ptr::read_unaligned(rsp as *const u64);
+            cpu.r[4] = rsp.wrapping_add(8);
+            return crate::cpu::SE_OK;
+        }
+        let orig_bits = TKA_CBD_ORIG_FN.load(Ordering::Acquire);
+        if orig_bits == 0 {
+            return crate::cpu::SE_TARGET;
+        }
+        let orig_fn: SeNtFn64 = core::mem::transmute(orig_bits as usize);
+        let orig_eh = TKA_CBD_ORIG_EH.load(Ordering::Acquire);
+        let va = TKA_CBD_VA.load(Ordering::Acquire);
+        let mut rc = memory::invoke_jit(c, va, orig_fn, orig_eh);
+        if rc == SE_TAIL_PENDING && (*c).error == SE_OK {
+            let eng = engine();
+            while rc == SE_TAIL_PENDING && (*c).error == SE_OK {
+                let target = (*c).rip;
+                let Some((f2, eh2)) = eng.nt_fast_lookup(target) else {
+                    if let Some(disp) = (*c).dispatch {
+                        return disp(c, target);
+                    }
+                    (*c).rip = target;
+                    (*c).error = SE_TARGET;
+                    return SE_TARGET;
+                };
+                rc = memory::invoke_jit(c, target, f2, eh2);
+            }
+        }
+        rc
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn w64_jit_init(
     image_base: u64,
@@ -1149,6 +1243,20 @@ pub unsafe extern "C" fn w64_jit_init(
         }
         if evicted > 0 {
             eprintln!("[aot] evicted {} dynamic gfx-patch functions for fresh compile", evicted);
+        }
+        // Build #29: Detect TKA UE4 UObject::ConditionalBeginDestroy at RVA 0x1042050 by exact 16-byte prologue.
+        const TKA_CBD_RVA: usize = 0x1042050;
+        const TKA_CBD_SIG: [u8; 16] = [
+            0x48, 0x83, 0xec, 0x28, 0x8b, 0x51, 0x08, 0x8b,
+            0xc2, 0xc1, 0xe8, 0x0f, 0xa8, 0x01, 0x75, 0x17,
+        ];
+        if TKA_CBD_RVA + TKA_CBD_SIG.len() <= image_size
+            && &pe_slice[TKA_CBD_RVA..TKA_CBD_RVA + TKA_CBD_SIG.len()] == &TKA_CBD_SIG[..]
+        {
+            TKA_MAIN_IMG_BASE.store(image_base, Ordering::Release);
+            TKA_MAIN_IMG_END.store(image_base.saturating_add(image_size as u64), Ordering::Release);
+            TKA_CBD_VA.store(image_base + TKA_CBD_RVA as u64, Ordering::Release);
+            eprintln!("[tka-guard] armed UObject::ConditionalBeginDestroy guard at 0x{:x}", image_base + TKA_CBD_RVA as u64);
         }
         let mut memcpy_hits = 0usize;
         let off_memcpy = 0x237a230usize;
