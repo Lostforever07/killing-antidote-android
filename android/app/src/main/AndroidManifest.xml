@@ -20,6 +20,7 @@
         android:largeHeap="true"
         android:allowNativeHeapPointerTagging="false"
         android:hardwareAccelerated="true"
+        android:enableOnBackInvokedCallback="true"
         android:requestLegacyExternalStorage="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <profileable android:shell="true" />

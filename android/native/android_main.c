@@ -1017,7 +1017,9 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     int is_panvk = (vk_sum && (strcasestr(vk_sum, "panvk") || strcasestr(vk_sum, "panfrost") || strcasestr(vk_sum, "fristone")))
                 || (det_gpu && (strcasestr(det_gpu, "panvk") || strcasestr(det_gpu, "panfrost")));
     int is_turnip = (vk_sum && (strcasestr(vk_sum, "turnip") || strcasestr(vk_sum, "freedreno")));
-    int is_mali = (det_gpu && (strcasestr(det_gpu, "mali") || strcasestr(det_gpu, "immortalis")))
+    int is_malibridge = (vk_sum && strcasestr(vk_sum, "malibridge") != NULL);
+    int is_mali = is_malibridge
+               || (det_gpu && (strcasestr(det_gpu, "mali") || strcasestr(det_gpu, "immortalis")))
                || (vk_sum && (strcasestr(vk_sum, "mali") || strcasestr(vk_sum, "immortalis")));
     int is_mali_low = is_mali && det_gpu && (
         strcasestr(det_gpu, "g51") || strcasestr(det_gpu, "g52") ||
@@ -1044,14 +1046,15 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
         int has_bc = sottrHasVulkanBC();
         setenv("SOTTR_MALI", "1", 1);
         /* System Mali diagnostic: surface exact DXVK 2.7.1 adapter/extension skip reasons. */
-        setenv("DXVK_LOG_LEVEL", "warn", 1);
+        setenv("DXVK_LOG_LEVEL", "info", 1);
         if (has_bc == 0) {
             setenv("W64_MALI_NO_BC", "1", 1);
             /* #70: Cap decoded textures to 64px on no-BCn Mali to cut SW decode RAM/CPU (killswitch: W64_LOW_TEX=0). */
             setenv("W64_LOW_TEX", "64", 0);
         }
-        w64_log_error("[dxvk] Mali GPU active (gpu='%s', bc=%d, low=%d): GPL=off, strict-barriers, safe-vram",
-                      det_gpu ? det_gpu : "unknown", has_bc, is_mali_low);
+        w64_log_error("[dxvk] Mali GPU active (gpu='%s', bc=%d, low=%d, malibridge=%d): GPL=off, %s, safe-vram",
+                      det_gpu ? det_gpu : "unknown", has_bc, is_mali_low, is_malibridge,
+                      is_malibridge ? "relaxed-barriers" : "strict-barriers");
     }
 
     int sottr_conf_written = 0;
@@ -1138,6 +1141,11 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
                         "d3d11.constantBufferRangeCheck = False\n"
                         "dxvk.enableMemoryDefrag = False\n"
                         "dxgi.syncInterval = 0\n");
+                    if (is_malibridge) {
+                        fprintf(cf,
+                            "d3d11.relaxedBarriers = True\n"
+                            "d3d11.relaxedGraphicsBarriers = True\n");
+                    }
                 }
             } else if (opt_gfx) {
                 fprintf(cf,

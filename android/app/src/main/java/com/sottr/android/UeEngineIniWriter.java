@@ -146,6 +146,8 @@ final class UeEngineIniWriter {
             eng.append("r.DetailMode=0\n");
             eng.append("r.RefractionQuality=0\n");
             eng.append("r.TranslucencyLightingVolumeDim=24\n");
+            eng.append("r.MaterialQualityLevel=0\n");
+            eng.append("r.SubsurfaceQuality=0\n");
         }
         // Offload RenderThread draw-list, occlusion, and visibility work onto worker cores
         eng.append("r.RHICmdBypass=0\n");

@@ -1814,30 +1814,33 @@ public class Launcher extends Activity {
         menu[5].setOnClickListener(v -> finish());
         menu[6].setOnClickListener(v -> exportRuntimeLog());
 
-        // Bottom-left GitHub repository pill button
+        // Bottom-left GitHub repository pill button (large, auto-width so text never clips)
         LinearLayout ghBtn = new LinearLayout(this);
         ghBtn.setOrientation(LinearLayout.HORIZONTAL);
         ghBtn.setGravity(Gravity.CENTER_VERTICAL);
-        ghBtn.setPadding(u(18), u(10), u(22), u(10));
-        ghBtn.setBackground(rounded(Color.argb(195, 16, 18, 24), Color.argb(105, 220, 56, 58), 24));
+        ghBtn.setPadding(u(26), u(14), u(34), u(14));
+        ghBtn.setBackground(rounded(Color.argb(215, 16, 18, 24), Color.argb(145, 220, 56, 58), 32));
         ImageView ghIcon = new ImageView(this);
         ghIcon.setImageResource(R.drawable.ic_github);
         ghIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams ghIcoLp = new LinearLayout.LayoutParams(u(34), u(34));
-        ghIcoLp.rightMargin = u(10);
+        LinearLayout.LayoutParams ghIcoLp = new LinearLayout.LayoutParams(u(50), u(50));
+        ghIcoLp.rightMargin = u(16);
         ghBtn.addView(ghIcon, ghIcoLp);
-        TextView ghTxt = uiText(23, Color.rgb(236, 239, 244));
+        TextView ghTxt = uiText(34, Color.rgb(244, 246, 250));
         ghTxt.setText("GitHub");
+        ghTxt.setSingleLine(true);
+        ghTxt.setIncludeFontPadding(false);
         ghTxt.setTypeface(uiFont, Typeface.BOLD);
-        ghBtn.addView(ghTxt);
+        ghBtn.addView(ghTxt, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         ghBtn.setOnClickListener(v -> {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW,
                         Uri.parse("https://github.com/Lostforever07/killing-antidote-android")));
             } catch (Throwable ignored) {}
         });
-        int ghW = u(172), ghH = u(58);
-        place(home, ghBtn, contentX, screenH - ghH - u(26), ghW, ghH);
+        int ghH = u(82);
+        place(home, ghBtn, contentX, screenH - ghH - u(28), ViewGroup.LayoutParams.WRAP_CONTENT, ghH);
 
         screenRoots[SCREEN_HOME] = home;
         place(root, home, 0, 0, screenW, screenH);
