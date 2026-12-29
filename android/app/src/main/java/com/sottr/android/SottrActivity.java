@@ -444,7 +444,18 @@ public class SottrActivity extends SDLActivity {
          * SDL calls getLibraries() before loading anything; W64_LOG=1
          * debugging keeps info. dxvk-only-v2: always libmain. */
         try {
-            android.system.Os.setenv("DXVK_LOG_LEVEL", Launcher.LOG ? "info" : "none", true);
+            boolean dxvkInfo = Launcher.LOG;
+            if (!dxvkInfo) {
+                android.content.Intent in = getIntent();
+                String mode = in != null ? in.getStringExtra("vk_driver") : null;
+                if (mode == null) {
+                    SharedPreferences sp = getSharedPreferences(Launcher.PREFS, MODE_PRIVATE);
+                    mode = sp != null ? sp.getString(VulkanDriverManager.PREF_DRIVER_MODE, "auto") : "auto";
+                }
+                if ("system".equals(mode)) dxvkInfo = true;
+            }
+            android.system.Os.setenv("DXVK_LOG_LEVEL", dxvkInfo ? "info" : "none", true);
+            if (dxvkInfo) android.system.Os.setenv("DXVK_LOG_PATH", "none", true);
         } catch (Throwable ignored) { }
         return new String[] { "SDL3", "main" };
     }

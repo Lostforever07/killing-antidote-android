@@ -100,11 +100,11 @@ static int va_memfd_on(void)
     if (g_va_memfd_state) return g_va_memfd_state > 0;
     const char *e = getenv("W64_LOWMEM_VA");
     uint64_t ram = (uint64_t)sysconf(_SC_PHYS_PAGES) * (uint64_t)sysconf(_SC_PAGESIZE);
-#ifdef __ANDROID__
-    int want = e ? (atoi(e) != 0) : (ram > 0 && ram <= (9ull << 30));
-#else
+    /* Build #30: Keep VirtualAlloc on standard MAP_PRIVATE|MAP_ANONYMOUS by default
+     * even on <=8 GB phones (opt-in via W64_LOWMEM_VA=1). TKA RSS stays ~1.2 GB, and
+     * memfd VirtualAlloc reuse caused UE4 UObject freelist corruption on Android 16 8 GB. */
+    (void)ram;
     int want = e && atoi(e) != 0;
-#endif
     if (want && arena_on()) {
         g_va_memfd_state = 1;
         w64_log("[lowmem] VirtualAlloc (>= %u KB) backed by memfd arena (RAM %llu MB)", GRAN >> 10, (unsigned long long)(ram >> 20));
@@ -133,7 +133,9 @@ static void *arena_alloc(size_t bytes)
 static void arena_free(void *p, size_t bytes)
 {
     uint64_t st = (uint64_t)((uint8_t *)p - g_arena) / GRAN, len = (bytes + GRAN - 1) / GRAN;
-    fallocate(g_arena_fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, (off_t)(g_arena_off + st * GRAN), (off_t)(len * GRAN));
+    if (fallocate(g_arena_fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, (off_t)(g_arena_off + st * GRAN), (off_t)(len * GRAN)) != 0) {
+        memset(g_arena + st * GRAN, 0, (size_t)(len * GRAN));
+    }
     pthread_mutex_lock(&g_arena_mu);
     g_arena_live -= len * GRAN;
     int i = 0;
@@ -353,7 +355,9 @@ static void VirtualFree_(CPU *c)
         if (sz) {
             if (in_arena((void *)(uintptr_t)a0)) {
                 uint64_t off = g_arena_off + (a0 - (uint64_t)(uintptr_t)g_arena);
-                fallocate(g_arena_fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, (off_t)off, (off_t)sz);
+                if (fallocate(g_arena_fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, (off_t)off, (off_t)sz) != 0) {
+                    memset((void *)(uintptr_t)a0, 0, (size_t)sz);
+                }
             } else {
                 madvise((void *)(uintptr_t)a0, sz, MADV_DONTNEED);
             }
