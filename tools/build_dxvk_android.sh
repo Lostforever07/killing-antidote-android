@@ -379,6 +379,42 @@ patch("src/dxvk/dxvk_adapter.cpp",
 patch("src/dxvk/dxvk_device_info.cpp",
       "      ENABLE_EXT(khrPipelineLibrary, true),",
       "      ENABLE_EXT(khrPipelineLibrary, false),")
+# Build #31: Make Mali-G615 missing core features optional (still enabled on every GPU that supports them).
+patch("src/dxvk/dxvk_device_info.cpp",
+      "      ENABLE_FEATURE(core.features, dualSrcBlend, true),",
+      "      ENABLE_FEATURE(core.features, dualSrcBlend, false),")
+patch("src/dxvk/dxvk_device_info.cpp",
+      "      ENABLE_FEATURE(core.features, shaderClipDistance, true),",
+      "      ENABLE_FEATURE(core.features, shaderClipDistance, false),")
+patch("src/dxvk/dxvk_device_info.cpp",
+      "      ENABLE_FEATURE(core.features, shaderCullDistance, true),",
+      "      ENABLE_FEATURE(core.features, shaderCullDistance, false),")
+patch("src/dxvk/dxvk_device_info.cpp",
+      "      ENABLE_FEATURE(core.features, textureCompressionBC, true),",
+      "      ENABLE_FEATURE(core.features, textureCompressionBC, false),")
+# Build #31: Log all missing required features in one pass instead of stopping at the first.
+patch("src/dxvk/dxvk_device_info.cpp",
+      "    for (const auto& f : getFeatureList()) {\n"
+      "      if (f.featureRequired && !(*f.featureEnabled)) {\n"
+      "        std::string message = str::format(\"Device does not support required feature '\", f.readableName, \"'\");\n"
+      "\n"
+      "        if (f.extensionEnabled)\n"
+      "          message += str::format(\" (extension: \", f.extensionEnabled->extensionName, \")\");\n"
+      "\n"
+      "        return message;\n"
+      "      }\n"
+      "    }",
+      "    std::string missing;\n"
+      "    for (const auto& f : getFeatureList()) {\n"
+      "      if (f.featureRequired && !(*f.featureEnabled)) {\n"
+      "        if (!missing.empty()) missing += \", \";\n"
+      "        missing += f.readableName;\n"
+      "        if (f.extensionEnabled)\n"
+      "          missing += str::format(\" (\", f.extensionEnabled->extensionName, \")\");\n"
+      "      }\n"
+      "    }\n"
+      "    if (!missing.empty())\n"
+      "      return str::format(\"Device does not support required features: \", missing);")
 patch("src/dxvk/dxvk_device.cpp",
       "    return m_features.extGraphicsPipelineLibrary.graphicsPipelineLibrary\n",
       "    return m_features.khrPipelineLibrary\n"
