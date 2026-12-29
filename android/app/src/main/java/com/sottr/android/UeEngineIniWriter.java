@@ -66,7 +66,7 @@ final class UeEngineIniWriter {
         float foliageDist;
         float meshLodScale;
         if (lodLow) {
-            viewDist = 0.65f;
+            viewDist = 0.45f;
             meshLodScale = 1.8f;
         } else if ("balanced".equals(preset)) {
             viewDist = 0.70f;
@@ -270,8 +270,8 @@ final class UeEngineIniWriter {
         gus.append("sg.ShadingQuality=").append(sg).append('\n');
         writeUtf8(gusFile, gus.toString());
 
-        // Build #38: TKA hardcodes sg.ViewDistanceQuality=4 (Cinematic) at runtime;
-        // lock Low/lodLow draw distance to 0.65 via Scalability.ini without affecting higher presets.
+        // Build #39: TKA hardcodes sg.ViewDistanceQuality=4 (Cinematic) at runtime;
+        // lock Low/lodLow draw distance to 0.45 via Scalability.ini without affecting higher presets.
         File scalFile = new File(cfgDir, "Scalability.ini");
         if (isLow || lodLow) {
             StringBuilder scal = new StringBuilder(384);

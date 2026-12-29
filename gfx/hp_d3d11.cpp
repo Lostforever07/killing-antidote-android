@@ -1878,9 +1878,9 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                       closedir(d);
                       return cnt;
                   };
-                  if (ok == 1200) {
+                  if (ok == 1200 || ok == 3000 || ok == 6000) {
                       nsnap0 = read_thr(snap0, 64);
-                  } else if (ok == 1800 && nsnap0 > 0) {
+                  } else if ((ok == 1800 || ok == 3600 || ok == 6600) && nsnap0 > 0) {
                       ThrSnap snap1[64];
                       int nsnap1 = read_thr(snap1, 64);
                       struct Delta { int tid; char comm[20]; double ms; };
@@ -1906,7 +1906,7 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                           if (best != i) { Delta t = deltas[i]; deltas[i] = deltas[best]; deltas[best] = t; }
                       }
                       char tbuf[512];
-                      int pos = snprintf(tbuf, sizeof(tbuf), "[perf61] top-threads-cpu/f (600f):");
+                      int pos = snprintf(tbuf, sizeof(tbuf), "[perf61] top-threads-cpu/f (ok=%lu, 600f):", (unsigned long)ok);
                       int lim = nd < 8 ? nd : 8;
                       for (int i = 0; i < lim && pos < (int)sizeof(tbuf) - 48; i++) {
                           pos += snprintf(tbuf + pos, sizeof(tbuf) - (size_t)pos, " %d(%s)=%.1fms",
