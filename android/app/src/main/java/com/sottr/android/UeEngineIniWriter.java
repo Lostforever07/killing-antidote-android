@@ -115,6 +115,7 @@ final class UeEngineIniWriter {
         eng.append("r.AmbientOcclusionLevels=").append(aoOff ? 0 : 1).append('\n');
         eng.append("r.AmbientOcclusionRadiusScale=").append(aoOff ? "0.0" : "0.75").append('\n');
         eng.append("r.VolumetricFog=").append(volOff ? 0 : 1).append('\n');
+        eng.append("r.Fog=").append(volOff ? 0 : 1).append('\n');
         eng.append("r.SSR.Quality=").append(ssrOff ? 0 : 1).append('\n');
         eng.append(String.format(Locale.US, "r.ViewDistanceScale=%.2f\n", viewDist));
         eng.append(String.format(Locale.US, "foliage.LODDistanceScale=%.2f\n", foliageDist));
@@ -180,6 +181,7 @@ final class UeEngineIniWriter {
         eng.append("r.Color.Max=1.01\n");
         eng.append("r.TonemapperFilm=1\n");
         eng.append("r.Tonemapper.GrainQuantization=0\n");
+        eng.append("r.Tonemapper.Quality=1\n");
         eng.append("r.SceneColorFringeQuality=0\n");
         eng.append("r.TemporalAACurrentFrameWeight=0.2\n");
         eng.append("r.TemporalAASamples=4\n");
@@ -217,6 +219,7 @@ final class UeEngineIniWriter {
             eng.append("r.FidelityFX.FSR2.Enabled=0\n");
         }
         eng.append("r.DefaultFeature.MotionBlur=").append(motionBlur ? "True" : "False").append('\n');
+        eng.append("r.DefaultFeature.DepthOfField=").append(dof ? "True" : "False").append('\n');
         eng.append("r.DefaultFeature.AmbientOcclusion=").append(aoOff ? "False" : "True").append('\n');
         eng.append("r.DefaultFeature.Bloom=").append(bloomQ > 0 ? "True" : "False").append('\n');
         eng.append("r.DefaultFeature.LensFlare=").append(lensFlareQ > 0 ? "True" : "False").append('\n');
