@@ -120,6 +120,9 @@ static void on_fault(int sig, siginfo_t *si, void *uc)
     memset(&dli, 0, sizeof dli);
     const char *hsym = (hpc && dladdr(hpc, &dli) && dli.dli_sname) ? dli.dli_sname : "?";
     const char *hobj = (hpc && dli.dli_fname) ? dli.dli_fname : "?";
+    uintptr_t hbase = (hpc && dli.dli_fbase) ? (uintptr_t)dli.dli_fbase : 0;
+    unsigned long hoff = (hbase && (uintptr_t)hpc >= hbase) ? (unsigned long)((uintptr_t)hpc - hbase) : 0;
+    unsigned long lroff = (hbase && (uintptr_t)lr >= hbase) ? (unsigned long)((uintptr_t)lr - hbase) : 0;
     uint64_t gva = 0;
     size_t goff = 0;
 #ifdef W64_LAZY_JIT
@@ -127,8 +130,8 @@ static void on_fault(int sig, siginfo_t *si, void *uc)
     if (hpc) gva = w64_jit_lookup_host_pc((size_t)(uintptr_t)hpc, &goff);
 #endif
     { extern void w64_log_set_force(int); w64_log_set_force(1); }
-    w64_log("[CRASH] signal %d addr=%p host_pc=%p (%s in %s) lr=%#llx sp=%#llx guest_fn=%#llx+%#zx last_hostfn=%s",
-            sig, si ? si->si_addr : NULL, hpc, hsym, hobj, lr, sp,
+    w64_log("[CRASH] signal %d addr=%p host_pc=%p (%s in %s+%#lx) lr=%#llx(+%#lx) sp=%#llx guest_fn=%#llx+%#zx last_hostfn=%s",
+            sig, si ? si->si_addr : NULL, hpc, hsym, hobj, hoff, lr, lroff, sp,
             (unsigned long long)gva, goff, w64_current_hostfn());
 #ifdef W64_LAZY_JIT
     { void w64_jit_sync_fault(CPU *c); if (w64_teb) w64_jit_sync_fault(w64_cpu()); }
