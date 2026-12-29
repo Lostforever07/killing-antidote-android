@@ -1040,7 +1040,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
         /* Release freed Mesa shader-compiler heap pages back to Android quickly on PanVK. */
         mallopt(M_DECAY_TIME, 1);
 #endif
-        w64_log_error("[dxvk] PanVK active (%s): GPL=off, DescBuf=off, strict-barriers, low-tex=64, defrag=on, safe-vram",
+        w64_log_error("[dxvk] PanVK active (%s): GPL=off, DescBuf=off, strict-barriers, cached-dyn=a, low-tex=64, defrag=on, safe-vram",
                       vk_sum ? vk_sum : "panvk");
     } else if (is_mali) {
         int has_bc = sottrHasVulkanBC();
@@ -1049,6 +1049,12 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
         setenv("DXVK_LOG_LEVEL", "info", 1);
         if (!is_malibridge) {
             setenv("DXVK_LOG_PATH", "none", 1);
+        }
+        if (is_malibridge) {
+#ifdef M_DECAY_TIME
+            /* Release freed MaliBridge/shader heap pages back to Android quickly on <=8 GB Mali phones. */
+            mallopt(M_DECAY_TIME, 1);
+#endif
         }
         if (has_bc == 0) {
             setenv("W64_MALI_NO_BC", "1", 1);
@@ -1113,7 +1119,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
                     setenv("TU_DEBUG", "noconform", 0);
             }
             const char *ct_env = getenv("W64_DXVK_COMP_THREADS");
-            int default_thr = (is_mali && !is_mali_low) ? 2 : 1;
+            int default_thr = (is_mali && !is_mali_low && !low_ram0) ? 2 : 1;
             int comp_thr = (ct_env && atoi(ct_env) > 0) ? atoi(ct_env) : default_thr;
             int max_lat = perf_on("W64_PERF_LATENCY") ? 1 : 2;
             fprintf(cf,
@@ -1124,13 +1130,14 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
                 "dxvk.numCompilerThreads = %d\n"
                 "dxvk.trackPipelineLifetime = True\n", max_lat, comp_thr);
             if (is_panvk) {
-                /* PanVK (TBDR + unified RAM): disable GPL/DescBuf, drop duplicate CPU shadow buffers
-                 * (cachedDynamicResources), and enable memory defrag so cutscene transitions release RAM. */
+                /* PanVK (TBDR + unified RAM): disable GPL/DescBuf, keep cachedDynamicResources = a
+                 * (prevents 14.5 ms/frame Map() stalls), and enable memory defrag so transitions release RAM. */
                 fprintf(cf, "dxvk.enableGraphicsPipelineLibrary = False\n"
                             "dxvk.enableDescriptorBuffer = False\n"
                             "dxvk.enableMemoryDefrag = True\n");
                 if (opt_gfx) {
                     fprintf(cf,
+                        "d3d11.cachedDynamicResources = a\n"
                         "d3d11.constantBufferRangeCheck = False\n"
                         "dxgi.syncInterval = 0\n");
                 }
@@ -1183,9 +1190,12 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
                 if (an && *an && strcmp(an, "0") != 0)
                     fprintf(cf, "d3d11.samplerAnisotropy = 0\n");
             }
-            if (is_panvk && low_ram0) {
-                /* PanVK on <=8 GB Mali devices: 1024 MiB cap forces aggressive asset eviction below Android 2.8 GB LMK cliff */
+            if ((is_panvk || is_malibridge) && low_ram0) {
+                /* PanVK or MaliBridge on <=8 GB Mali devices: 1024 MiB cap forces aggressive asset eviction below Android LMK cliff */
                 fprintf(cf, "dxgi.maxDeviceMemory = 1024\n");
+                if (is_malibridge) {
+                    w64_log_error("[dxvk] MaliBridge <=8GB memory diet: maxDeviceMemory=1024, compThreads=%d, M_DECAY_TIME=1", comp_thr);
+                }
             } else if (is_panvk || is_mali_low || low_ram0) {
                 /* PanVK, mid-range Mali (G57/G68/G615), or <=8 GB devices: cap DXGI VRAM at 1536 MiB */
                 fprintf(cf, "dxgi.maxDeviceMemory = 1536\n");

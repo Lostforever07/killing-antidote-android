@@ -198,6 +198,14 @@ final class UeEngineIniWriter {
             eng.append("r.FidelityFX.FSR2.Enabled=0\n");
         }
         eng.append("r.D3D11.UseAllowTearing=0\n");
+        boolean nonAdreno = isNonAdrenoDevice();
+        if (nonAdreno) {
+            // Build #32: Force single-threaded UE4 GC on Mali/non-Adreno devices to prevent
+            // FMallocBinned2 early-free races during Menu -> Gameplay IncrementalPurgeGarbage.
+            eng.append("gc.AllowParallelGC=0\n");
+            eng.append("gc.MultithreadedDestructionEnabled=0\n");
+            Log.i(TAG, "Non-Adreno SoC detected: single-threaded UE4 GC enabled in Engine.ini");
+        }
         eng.append('\n');
         eng.append("[/Script/Engine.RendererSettings]\n");
         eng.append("r.NGX.DLSS.Enable=0\n");
@@ -208,6 +216,12 @@ final class UeEngineIniWriter {
         eng.append("r.DefaultFeature.AmbientOcclusion=").append(aoOff ? "False" : "True").append('\n');
         eng.append("r.DefaultFeature.Bloom=").append(bloomQ > 0 ? "True" : "False").append('\n');
         eng.append("r.DefaultFeature.LensFlare=").append(lensFlareQ > 0 ? "True" : "False").append('\n');
+        if (nonAdreno) {
+            eng.append('\n');
+            eng.append("[/Script/Engine.GarbageCollectionSettings]\n");
+            eng.append("gc.AllowParallelGC=False\n");
+            eng.append("gc.MultithreadedDestructionEnabled=False\n");
+        }
 
         writeUtf8(new File(cfgDir, "Engine.ini"), eng.toString());
 
@@ -241,6 +255,22 @@ final class UeEngineIniWriter {
         gus.append("sg.FoliageQuality=").append(sgFoliage).append('\n');
         gus.append("sg.ShadingQuality=").append(sg).append('\n');
         writeUtf8(gusFile, gus.toString());
+    }
+
+    private static boolean isNonAdrenoDevice() {
+        String hw = android.os.Build.HARDWARE != null ? android.os.Build.HARDWARE.toLowerCase(Locale.US) : "";
+        String board = android.os.Build.BOARD != null ? android.os.Build.BOARD.toLowerCase(Locale.US) : "";
+        String socMfg = "";
+        String socModel = "";
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            if (android.os.Build.SOC_MANUFACTURER != null) socMfg = android.os.Build.SOC_MANUFACTURER.toLowerCase(Locale.US);
+            if (android.os.Build.SOC_MODEL != null) socModel = android.os.Build.SOC_MODEL.toLowerCase(Locale.US);
+        }
+        boolean isQcom = hw.contains("qcom") || hw.contains("qualcomm")
+                || socMfg.contains("qualcomm") || socMfg.contains("qti")
+                || socModel.startsWith("sm") || socModel.startsWith("sdm") || socModel.startsWith("qcs")
+                || board.contains("taro") || board.contains("kalama") || board.contains("pineapple") || board.contains("sun");
+        return !isQcom;
     }
 
     private static void writeUtf8(File f, String content) {
