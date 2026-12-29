@@ -553,8 +553,11 @@ final class TkaTouchView extends View implements TouchOverlay {
                 ly = 0f;
                 publishPad();
             }
-            setMenuArrows(ny > MENU_ARROW_DEADZONE, nx < -MENU_ARROW_DEADZONE,
-                          ny < -MENU_ARROW_DEADZONE, nx > MENU_ARROW_DEADZONE);
+            boolean vert = Math.abs(ny) >= Math.abs(nx);
+            setMenuArrows(vert && ny > MENU_ARROW_DEADZONE,
+                          !vert && nx < -MENU_ARROW_DEADZONE,
+                          vert && ny < -MENU_ARROW_DEADZONE,
+                          !vert && nx > MENU_ARROW_DEADZONE);
         } else {
             setMenuArrows(false, false, false, false);
             if (lx != 0f || ly != 0f) {
