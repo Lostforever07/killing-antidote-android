@@ -1971,23 +1971,11 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         self.flush_state_to_cpu_ex(flush_flags);
     }
 
-    pub(crate) fn flush_state_for_ret(&mut self) {
-        let flush_flags = self.usage.writes_flags && (!self.identity_mem || self.usage.writes_df);
-        // Perf #88 (v32): XMM4-XMM5 (0x0030) are strictly volatile scratch on Win64 and __vectorcall
-        // (max HVA return is XMM0..XMM3). Skip flushing them to SeCpu on RET.
-        let skip_xmm = if self.identity_mem { 0x0030u16 } else { 0u16 };
-        self.flush_state_to_cpu_masked_ex(flush_flags, 0, skip_xmm);
-    }
-
     pub(crate) fn flush_state_to_cpu_ex(&mut self, flush_flags: bool) {
-        self.flush_state_to_cpu_masked_ex(flush_flags, 0, 0);
+        self.flush_state_to_cpu_masked(flush_flags, 0);
     }
 
     pub(crate) fn flush_state_to_cpu_masked(&mut self, flush_flags: bool, skip_gpr_mask: u16) {
-        self.flush_state_to_cpu_masked_ex(flush_flags, skip_gpr_mask, 0);
-    }
-
-    pub(crate) fn flush_state_to_cpu_masked_ex(&mut self, flush_flags: bool, skip_gpr_mask: u16, skip_xmm_mask: u16) {
         let mf = mf_trusted();
         let written = (self.usage.written_gprs & self.dirty_gprs) & !skip_gpr_mask;
         for i in 0..16 {
@@ -1996,7 +1984,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 self.b.ins().store(mf, v, self.cpu, (i * 8) as i32);
             }
         }
-        let wx = (self.usage.written_xmms & self.dirty_xmms) & !skip_xmm_mask;
+        let wx = self.usage.written_xmms & self.dirty_xmms;
         if wx != 0 {
             let mfx = mf_xmm();
             for i in 0..16 {
@@ -4624,7 +4612,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let nrsp = self.b.ins().iadd_imm(rsp, 8 + pop_extra);
                 self.b.def_var(self.regs[4], nrsp);
                 self.dirty_gprs |= 1u16 << 4;
-                self.flush_state_for_ret();
+                self.flush_state_for_call_or_ret();
                 self.b.ins().store(mf_trusted(), ra, self.cpu, 128);
                 let ok = self.b.ins().iconst(types::I32, SE_OK as i64);
                 self.b.ins().return_(&[ok]);
