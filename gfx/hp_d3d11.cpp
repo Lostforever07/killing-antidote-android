@@ -1503,7 +1503,8 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                             if (prime_cpu >= 0) {
                                 long prime_cur = 0;
                                 char pfp[96];
-                                snprintf(pfp, sizeof(pfp), "/sys/devices/system/cpu/cpu%ld/cpufreq/scaling_cur_freq", prime_cpu);
+                                /* Build #45: Read scaling_max_freq (real thermal cap), not scaling_cur_freq (idle clock). */
+                                snprintf(pfp, sizeof(pfp), "/sys/devices/system/cpu/cpu%ld/cpufreq/scaling_max_freq", prime_cpu);
                                 if (FILE* ff = fopen(pfp, "r")) {
                                     (void)fscanf(ff, "%ld", &prime_cur);
                                     fclose(ff);
@@ -1519,7 +1520,7 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                                         if (um_t && !(um_t & (1UL << c))) continue;
                                         char cfp[96];
                                         long cf = 0;
-                                        snprintf(cfp, sizeof(cfp), "/sys/devices/system/cpu/cpu%ld/cpufreq/scaling_cur_freq", c);
+                                        snprintf(cfp, sizeof(cfp), "/sys/devices/system/cpu/cpu%ld/cpufreq/scaling_max_freq", c);
                                         if (FILE* ff = fopen(cfp, "r")) {
                                             if (fscanf(ff, "%ld", &cf) == 1 && cf > best_alt_cur) {
                                                 best_alt_cur = cf;
@@ -1612,7 +1613,8 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                                 if (s_gtid_tracked == gtid_t && s_g_orig_cpu >= 0 && therm_mig_cached) {
                                     long orig_cur = 0;
                                     char gfp[96];
-                                    snprintf(gfp, sizeof(gfp), "/sys/devices/system/cpu/cpu%ld/cpufreq/scaling_cur_freq", s_g_orig_cpu);
+                                    /* Build #45: Read scaling_max_freq so idle menu clocks never evict GameThread off cpu7. */
+                                    snprintf(gfp, sizeof(gfp), "/sys/devices/system/cpu/cpu%ld/cpufreq/scaling_max_freq", s_g_orig_cpu);
                                     if (FILE* ff = fopen(gfp, "r")) {
                                         (void)fscanf(ff, "%ld", &orig_cur);
                                         fclose(ff);
@@ -1622,7 +1624,7 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                                         for (long c = ncpu_i - 1; c >= 0; c--) {
                                             if (c == s_g_orig_cpu || (rmask & (1UL << c))) continue;
                                             char cfp[96]; long cf = 0;
-                                            snprintf(cfp, sizeof(cfp), "/sys/devices/system/cpu/cpu%ld/cpufreq/scaling_cur_freq", c);
+                                            snprintf(cfp, sizeof(cfp), "/sys/devices/system/cpu/cpu%ld/cpufreq/scaling_max_freq", c);
                                             if (FILE* ff = fopen(cfp, "r")) {
                                                 if (fscanf(ff, "%ld", &cf) == 1 && cf > best_f) {
                                                     best_f = cf; best_c = c;
