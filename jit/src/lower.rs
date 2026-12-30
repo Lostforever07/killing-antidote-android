@@ -2232,7 +2232,8 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                     _ => unreachable!(),
                 };
                 let fn_va = self.blocks.keys().min().copied().unwrap_or(0);
-                let need_align_chk = fn_va >= 0x180000000
+                let need_align_chk = self.arm_tso_mode >= 3
+                    || fn_va >= 0x180000000
                     || matches!(fn_va, 0x142387f70 | 0x141b646f0 | 0x1414306a0 | 0x14011f510 | 0x141c95750);
                 if size == 1 || _known_aligned || !need_align_chk {
                     // Bare LDAR/LDAPR for sekiro.exe: hardware LSE2 handles unaligned within 16B;

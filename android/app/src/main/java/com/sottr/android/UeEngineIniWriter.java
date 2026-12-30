@@ -98,6 +98,16 @@ final class UeEngineIniWriter {
                 : ("ultralow".equals(texQual) ? 768
                 : ("low".equals(texQual) ? 1024
                 : ("medium".equals(texQual) ? 1536 : 2048)));
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) {
+                android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+                am.getMemoryInfo(mi);
+                if (mi.totalMem > 0L && mi.totalMem <= (9L << 30) && poolMb > 1024) {
+                    poolMb = 1024;
+                }
+            }
+        } catch (Throwable ignored) {}
         float mipBias = 0.0f;
         try {
             String rawBias = prefs.getString(Launcher.PREF_MIP_LOD_BIAS, null);

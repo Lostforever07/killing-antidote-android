@@ -60,6 +60,8 @@ extern "C" {
 void w64_native_set_imm_ctx(void* ctx);
 void w64_native_on_present(void);
 void w64_prof_start_render_tid(int tid);
+void w64_prof_start_game_tid(int tid);
+void w64_prof_set_game_heavy(int heavy);
 void w64_prof_dump_and_reset(void);
 void w64_cb_register(uint64_t buf, uint32_t size);
 void w64_cb_unregister(uint64_t buf);
@@ -1137,6 +1139,7 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                         w64_log_error("[prof] 150f wall=%.1fms thr-cpu=%.1fms proc-cpu=%.1fms (%.2fx cores) rss=%ldMB | dir=%.1fk/f ind=%.1fk/f disp=%.1fk/f l1miss=%.1fk/f",
                                 wall_ms, thr_ms, proc_ms, wall_ms > 0.1 ? proc_ms / wall_ms : 0.0, rss_mb,
                                 prof[0] / 150000.0, prof[1] / 150000.0, prof[2] / 150000.0, prof[3] / 150000.0);
+                        w64_prof_set_game_heavy(wall_ms > 18.5 ? 1 : 0);
 #ifdef __ANDROID__
                         {
                             static int s_p79_therm_on = -1;
@@ -1396,6 +1399,7 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                 w64_log_error("[perf] render-tid=%d adpf=%s big-mask=0x%lx reserved=0x%lx nice=%d sched-opt=%d",
                               tid, adpf_sess ? "ok" : "null", big_mask, reserved_mask, r_nice, sched_opt);
                 w64_prof_start_render_tid(tid);
+                { int32_t gt91 = w64_get_game_tid(); if (gt91 > 0) w64_prof_start_game_tid(gt91); }
             }
             /* Perf #69 + #82: isolate dxvk-shader*, dxvk-cs, and early guest workers off the prime core
              * so SDLThread (pinned to big_mask) is never preempted by shader compilation or workers.

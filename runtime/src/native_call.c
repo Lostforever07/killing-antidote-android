@@ -937,6 +937,183 @@ static inline int w64_d3d_state_call(d3d_sc_t *sc, int kind, uint64_t a0, uint64
  * breaking the 30 FPS frame pacer and stalling Vulkan/load waits). */
 void w64_prof_start_render_tid(int tid) { (void)tid; }
 
+/* Perf #91: Heavy-combat GameThread sampling profiler (250 Hz via SA_RESTART RT signal
+ * directed strictly at game_tid, active only when 150-frame wall_ms > 18.5 ms; zero
+ * signals during loading, menus, or locked 60 FPS play). Killswitch: W64_GAMEPROF=0. */
+#if defined(__ANDROID__) && defined(__aarch64__)
+extern const char *w64_current_hostfn(void);
+enum { GP91_RING = 4096 };
+typedef struct {
+    uintptr_t pc;
+    const char *hostfn;
+} gp91_sample_t;
+static gp91_sample_t g_gp91_ring[GP91_RING];
+static _Atomic uint32_t g_gp91_head = 0;
+static _Atomic uint32_t g_gp91_tail = 0;
+static _Atomic int g_gp91_tid = 0;
+static _Atomic int g_gp91_heavy = 0;
+static int g_gp91_sig = 0;
+static _Atomic int g_gp91_started = 0;
+
+static void w64_gp91_handler(int sig, siginfo_t *si, void *uc)
+{
+    (void)sig; (void)si;
+    if (!uc) return;
+    const mcontext_t *mc = &((const ucontext_t *)uc)->uc_mcontext;
+    uint32_t h = atomic_fetch_add_explicit(&g_gp91_head, 1u, memory_order_relaxed);
+    gp91_sample_t *s = &g_gp91_ring[h & (GP91_RING - 1u)];
+    s->pc = (uintptr_t)mc->pc;
+    s->hostfn = w64_current_hostfn();
+}
+
+static void *w64_gp91_thread(void *arg)
+{
+    (void)arg;
+    pid_t pid = getpid();
+    for (;;) {
+        int heavy = atomic_load_explicit(&g_gp91_heavy, memory_order_relaxed);
+        int gtid = atomic_load_explicit(&g_gp91_tid, memory_order_relaxed);
+        struct timespec ts;
+        if (!heavy || gtid <= 0 || g_gp91_sig <= 0) {
+            ts.tv_sec = 0;
+            ts.tv_nsec = 50000000L; /* 50 ms idle sleep */
+            nanosleep(&ts, NULL);
+            continue;
+        }
+        syscall(SYS_tgkill, pid, (pid_t)gtid, g_gp91_sig);
+        ts.tv_sec = 0;
+        ts.tv_nsec = 4000000L; /* 4 ms = 250 Hz during heavy frames */
+        nanosleep(&ts, NULL);
+    }
+    return NULL;
+}
+
+void w64_prof_start_game_tid(int tid)
+{
+    if (tid <= 0) return;
+    const char *e = getenv("W64_GAMEPROF");
+    if (e && e[0] == '0') return;
+    atomic_store_explicit(&g_gp91_tid, tid, memory_order_relaxed);
+    if (atomic_exchange_explicit(&g_gp91_started, 1, memory_order_acq_rel) != 0) return;
+    int sig = SIGRTMIN + 2;
+    if (sig >= SIGRTMAX) return;
+    g_gp91_sig = sig;
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_sigaction = w64_gp91_handler;
+    sa.sa_flags = SA_SIGINFO | SA_RESTART;
+    sigemptyset(&sa.sa_mask);
+    if (sigaction(sig, &sa, NULL) != 0) {
+        g_gp91_sig = 0;
+        return;
+    }
+    pthread_t th;
+    if (pthread_create(&th, NULL, w64_gp91_thread, NULL) == 0) {
+        pthread_detach(th);
+        w64_log_error("[perf91-gameprof] armed game-tid=%d sig=%d (250Hz when wall>18.5ms)", tid, sig);
+    }
+}
+
+void w64_prof_set_game_heavy(int heavy)
+{
+    atomic_store_explicit(&g_gp91_heavy, heavy ? 1 : 0, memory_order_relaxed);
+}
+
+static void w64_gp91_dump_and_reset(void)
+{
+    uint32_t head = atomic_load_explicit(&g_gp91_head, memory_order_acquire);
+    uint32_t tail = atomic_load_explicit(&g_gp91_tail, memory_order_relaxed);
+    uint32_t avail = head - tail;
+    if (avail == 0) return;
+    if (avail > GP91_RING) {
+        tail = head - GP91_RING;
+        avail = GP91_RING;
+    }
+    atomic_store_explicit(&g_gp91_tail, head, memory_order_relaxed);
+    if (avail < 40) return;
+
+    enum { GP91_BUCKETS = 256 };
+    typedef struct {
+        uint64_t key;
+        const char *label;
+        uint32_t count;
+        int is_guest;
+    } gp91_bkt_t;
+    gp91_bkt_t bkts[GP91_BUCKETS];
+    int nb = 0;
+    uint32_t total = 0;
+
+    for (uint32_t i = 0; i < avail; i++) {
+        gp91_sample_t s = g_gp91_ring[(tail + i) & (GP91_RING - 1u)];
+        if (!s.pc) continue;
+        total++;
+        size_t goff = 0;
+        uint64_t gva = w64_jit_lookup_host_pc((size_t)s.pc, &goff);
+        uint64_t key = 0;
+        const char *lbl = NULL;
+        int is_guest = 0;
+        if (gva != 0) {
+            key = gva;
+            is_guest = 1;
+        } else {
+            Dl_info dli;
+            memset(&dli, 0, sizeof(dli));
+            if (dladdr((void *)s.pc, &dli) && dli.dli_sname) {
+                lbl = dli.dli_sname;
+                key = (uint64_t)(uintptr_t)dli.dli_saddr;
+            } else if (s.hostfn && s.hostfn[0] && s.hostfn[0] != '?') {
+                lbl = s.hostfn;
+                key = (uint64_t)(uintptr_t)s.hostfn;
+            } else {
+                lbl = "native_unknown";
+                key = 1ull;
+            }
+        }
+        int found = -1;
+        for (int j = 0; j < nb; j++) {
+            if (bkts[j].is_guest == is_guest && bkts[j].key == key) { found = j; break; }
+        }
+        if (found >= 0) {
+            bkts[found].count++;
+        } else if (nb < GP91_BUCKETS) {
+            bkts[nb].key = key;
+            bkts[nb].label = lbl;
+            bkts[nb].count = 1;
+            bkts[nb].is_guest = is_guest;
+            nb++;
+        }
+    }
+    if (total < 40 || nb == 0) return;
+    int top_n = nb < 12 ? nb : 12;
+    for (int i = 0; i < top_n; i++) {
+        int best = i;
+        for (int j = i + 1; j < nb; j++) {
+            if (bkts[j].count > bkts[best].count) best = j;
+        }
+        if (best != i) {
+            gp91_bkt_t tmp = bkts[i]; bkts[i] = bkts[best]; bkts[best] = tmp;
+        }
+    }
+    char out[768];
+    int pos = snprintf(out, sizeof(out), "[perf91-gameprof] samples=%u top:", total);
+    for (int i = 0; i < top_n && pos < (int)sizeof(out) - 48; i++) {
+        double pct = 100.0 * (double)bkts[i].count / (double)total;
+        if (bkts[i].is_guest) {
+            pos += snprintf(out + pos, sizeof(out) - (size_t)pos, " 0x%llx(%.1f%%)",
+                            (unsigned long long)bkts[i].key, pct);
+        } else {
+            pos += snprintf(out + pos, sizeof(out) - (size_t)pos, " %s(%.1f%%)",
+                            bkts[i].label ? bkts[i].label : "?", pct);
+        }
+    }
+    w64_log_error("%s", out);
+}
+#else
+void w64_prof_start_game_tid(int tid) { (void)tid; }
+void w64_prof_set_game_heavy(int heavy) { (void)heavy; }
+static void w64_gp91_dump_and_reset(void) {}
+#endif
+
 static const char *w64_nk_name(int k)
 {
     switch (k) {
@@ -1257,6 +1434,7 @@ void w64_prof_dump_and_reset(void)
         }
     }
     if (w64_prof79_dump_sync) w64_prof79_dump_sync();
+    w64_gp91_dump_and_reset();
 }
 
 /* Zero-copy fast path for hot DXVK COM calls directly on SeCpu.r[16] (NK_REG4 / NK_REG8 / NK_CLEAR_DSV),
