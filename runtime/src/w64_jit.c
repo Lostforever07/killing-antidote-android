@@ -87,7 +87,7 @@ extern void w64_jit_stats(uint64_t *compiled_out, uint64_t *cached_out);
 
 extern void dispatch(CPU *c, uint64_t target);
 extern int w64_native_call_fast_r(uint64_t *r, const void *xmm, uint64_t fn);
-extern int w64_hle_try_fast_se(uint64_t r[16], uint64_t target);
+extern int w64_hle_is_no_xmm(uint64_t target);
 
 /* ---- register sync between w64 CPU and Cranelift SeCpu ---- */
 static inline void sync_w64_to_se(SeCpu *sc, const CPU *c)
@@ -178,23 +178,16 @@ static int32_t se_dispatch_bridge(SeCpu *sc, uint64_t target)
             sc->rip = ret_addr;
             return SE_OK;
         }
-    } else {
-        int fast_rc = w64_hle_try_fast_se(sc->r, target);
-        if (__builtin_expect(fast_rc == 1, 1)) {
-            sc->rip = ret_addr;
-            return SE_OK;
-        }
-        if (__builtin_expect(fast_rc == 2, 1)) {
-            /* Perf #50: leaf integer Win32 HLE call - skip 512-byte XMM copy + flag pack/unpack. */
-            CPU *c = (CPU *)sc->execution_context;
-            if (!c) c = w64_cpu();
-            memcpy(&c->rax, sc->r, 16 * sizeof(uint64_t));
-            c->rip = sc->rip;
-            dispatch(c, target);
-            memcpy(sc->r, &c->rax, 16 * sizeof(uint64_t));
-            sc->rip = ret_addr;
-            return SE_OK;
-        }
+    } else if (__builtin_expect(w64_hle_is_no_xmm(target), 1)) {
+        /* Perf #50: leaf integer Win32 HLE call - skip 512-byte XMM copy + flag pack/unpack. */
+        CPU *c = (CPU *)sc->execution_context;
+        if (!c) c = w64_cpu();
+        memcpy(&c->rax, sc->r, 16 * sizeof(uint64_t));
+        c->rip = sc->rip;
+        dispatch(c, target);
+        memcpy(sc->r, &c->rax, 16 * sizeof(uint64_t));
+        sc->rip = ret_addr;
+        return SE_OK;
     }
     CPU *c = (CPU *)sc->execution_context;
     if (!c) c = w64_cpu();

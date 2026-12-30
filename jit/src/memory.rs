@@ -1094,7 +1094,7 @@ static HOT_PC_ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 #[inline(always)]
 fn hot_pc_enabled() -> bool {
     *HOT_PC_ENABLED.get_or_init(|| {
-        std::env::var("W64_HOT_PC").map(|v| v != "0").unwrap_or(false)
+        std::env::var("W64_HOT_PC").map(|v| v != "0").unwrap_or(true)
     })
 }
 
