@@ -995,7 +995,7 @@ static uint64_t mono_us() { return mono_ns() / 1000ull; }
 /* Precision monotonic frame pacer driven by W64_FPS_CAP (or HP_FPS_LIMIT override; 0 = uncapped).
  * Prevents 120 Hz MAILBOX displays from spinning menus/loading at 150-300 fps and heating the SoC,
  * and locks 30 FPS mode to exact 33.33 ms intervals (4x divider on 120 Hz, 2x on 60 Hz). */
-static void pace_frame_if_capped() {
+static uint64_t pace_frame_if_capped() {
     static int cap = -2;
     if (cap == -2) {
         const char* ovr = getenv("HP_FPS_LIMIT");
@@ -1005,39 +1005,25 @@ static void pace_frame_if_capped() {
             const char* e = getenv("W64_FPS_CAP");
             cap = (e && *e) ? atoi(e) : 0;
         }
-        if (cap > 0) w64_log("[dxgi] frame pacer active: %d fps (%.2f ms)", cap, 1000.0 / cap);
+        if (cap > 0) w64_log("[dxgi] zero-spin frame pacer active: %d fps (%.2f ms)", cap, 1000.0 / cap);
     }
-    if (cap <= 0) return;
+    if (cap <= 0) return 0;
     static uint64_t next_ns = 0;
     const uint64_t period_ns = 1000000000ull / (uint64_t)cap;
     uint64_t now = mono_ns();
-    if (next_ns == 0 || now > next_ns + period_ns) {
+    /* Build #44: Smooth late-frame re-anchor (no 22ms -> 11ms catch-up judder). */
+    if (next_ns == 0 || now >= next_ns) {
         next_ns = now + period_ns;
-        return;
+        return 0;
     }
-    if (now < next_ns) {
-        if (cap <= 30) {
-            /* Zero-spin sleep at 30 FPS: avoids waking CPU cores into max-clock busy loops. */
-            struct timespec ts;
-            ts.tv_sec = (time_t)(next_ns / 1000000000ull);
-            ts.tv_nsec = (long)(next_ns % 1000000000ull);
-            clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, nullptr);
-        } else {
-            if (next_ns - now > 250000ull) {
-                uint64_t wake = next_ns - 150000ull;
-                struct timespec ts;
-                ts.tv_sec = (time_t)(wake / 1000000000ull);
-                ts.tv_nsec = (long)(wake % 1000000000ull);
-                clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, nullptr);
-            }
-            while ((now = mono_ns()) < next_ns) {
-#if defined(__aarch64__)
-                __asm__ __volatile__("yield" ::: "memory");
-#endif
-            }
-        }
-    }
+    /* Pure zero-spin sleep for all FPS caps (30/60/90/120): zero CPU busy-wait heat. */
+    struct timespec ts;
+    ts.tv_sec = (time_t)(next_ns / 1000000000ull);
+    ts.tv_nsec = (long)(next_ns % 1000000000ull);
+    clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, nullptr);
+    uint64_t after = mono_ns();
     next_ns += period_ns;
+    return (after > now) ? ((after - now) / 1000ull) : 0;
 }
 extern "C" uint64_t hp_native_present_count(void) {
     return (uint64_t)__atomic_load_n(&g_frame, __ATOMIC_RELAXED);
@@ -1062,7 +1048,7 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
     else
         hr = reinterpret_cast<HRESULT (*)(void*, UINT, UINT)>(fn)(self, sync, flags);
     hp_wsi_present_end();
-    if (!(flags & DXGI_PRESENT_TEST)) pace_frame_if_capped();
+    uint64_t pace_sleep_us = (!(flags & DXGI_PRESENT_TEST)) ? pace_frame_if_capped() : 0;
     { /* Persist Vulkan pipeline cache periodically so a kill/crash doesn't lose
        * compiled pipelines (next launch recompiles = stutter). W64_PERF_CACHE only
        * (unset inherits legacy W64_PERF_TWEAKS). */
@@ -1268,9 +1254,9 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                     if (gm && cs && adpf_report) {
                         void* mgr = gm();
                         prctl(PR_SET_TIMERSLACK, 1000UL, 0, 0, 0);
-                        /* Perf #80/#90: 12ms ADPF target so PowerHAL keeps cpu7 (GameThread) and
-                         * cpu4 (RenderThread) boosted instead of dipping to 1516MHz on 17-23ms spikes. */
-                        long long adpf_ms = 12;
+                        /* Build #44: 15ms ADPF target with work-only duration (excluding pacer sleep)
+                         * so normal 60 FPS rooms (~11ms work) stay cool while 20-22ms melee fights boost cpu7. */
+                        long long adpf_ms = 15;
                         const char* e_at = getenv("W64_ADPF_TARGET_MS");
                         if (e_at && e_at[0]) {
                             long long v = atoll(e_at);
@@ -1914,9 +1900,11 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                 }
             }
             if (adpf_sess && adpf_report && prev_t && pt1 > prev_t) {
-                int64_t dur_ns = (int64_t)(pt1 - prev_t) * 1000LL;
+                uint64_t frame_us = pt1 - prev_t;
+                uint64_t work_us = (frame_us > pace_sleep_us) ? (frame_us - pace_sleep_us) : 1000ull;
+                int64_t dur_ns = (int64_t)work_us * 1000LL;
                 if (dur_ns > 0 && dur_ns < 500000000LL) {
-                    // Build #38: clamp loading/compile spikes so PowerHAL PID stays stable.
+                    // Build #38/#44: report active work time only (excluding pacer sleep), clamped at 50ms.
                     if (dur_ns > 50000000LL) dur_ns = 50000000LL;
                     adpf_report(adpf_sess, dur_ns);
                 }
@@ -1964,7 +1952,7 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
               if (w64_jit_hot_pc_dump) w64_jit_hot_pc_dump();
               t_win = now;
 #ifdef __ANDROID__
-              if (ok == 1200 || ok == 1800 || ok == 3000 || ok == 3600 || ok == 6000 || ok == 6600) {
+              if (ok == 1200 || ok == 1800 || ok == 3000 || ok == 3600 || ok == 6000 || ok == 6600 || ok == 9600 || ok == 10200) {
                   struct ThrSnap { int tid; char comm[20]; uint64_t ticks; };
                   static ThrSnap snap0[64];
                   static int nsnap0 = 0;

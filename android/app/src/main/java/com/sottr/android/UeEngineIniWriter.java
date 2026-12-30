@@ -156,8 +156,8 @@ final class UeEngineIniWriter {
             eng.append("r.TranslucencyVolumeBlur=0\n");
             eng.append("r.SSS.SampleSet=0\n");
             eng.append("r.EmitterSpawnRateScale=0.6\n");
-            eng.append("fx.MaxCPUParticlesPerEmitter=64\n");
-            eng.append("r.SkeletalMeshLODBias=1\n");
+            eng.append("fx.MaxCPUParticlesPerEmitter=32\n");
+            eng.append("r.SkeletalMeshLODBias=2\n");
             eng.append("r.Decal.FadeScreenSizeMult=2.0\n");
             eng.append("r.AllowPointLightCubemapShadows=0\n");
             if (!dof) {
@@ -206,7 +206,8 @@ final class UeEngineIniWriter {
         eng.append("r.Streaming.PoolSize=").append(poolMb).append('\n');
         eng.append(String.format(Locale.US, "r.MipMapLODBias=%.1f\n", mipBias));
         eng.append("r.VSync=0\n");
-        eng.append("t.MaxFPS=").append(fpsCap).append('\n');
+        // Build #44: Let hp_d3d11 zero-spin pacer own W64_FPS_CAP (no double-pacing with UE4).
+        eng.append("t.MaxFPS=0\n");
         // Hard-disable NVIDIA DLSS / Streamline on Adreno/Turnip
         eng.append("r.NGX.DLSS.Enable=0\n");
         eng.append("r.Streamline.DLSSG.Enable=0\n");
@@ -218,6 +219,10 @@ final class UeEngineIniWriter {
         eng.append("r.D3D11.UseAllowTearing=0\n");
         // Build #41: Safe UE4 4.27 GameThread audio/anim CPU cutters (keeps p.ClothPhysics=1)
         eng.append("a.URO.Enable=1\n");
+        eng.append("a.URO.ForceInterpolation=1\n");
+        eng.append("a.Budget.Enabled=1\n");
+        eng.append("p.Substepping=0\n");
+        eng.append("p.MaxSubsteps=1\n");
         eng.append("au.DisableOcclusion=1\n");
         eng.append("au.DisableBinauralSpatialization=1\n");
         eng.append("au.DisableReverbSubmix=1\n");
@@ -272,7 +277,7 @@ final class UeEngineIniWriter {
         gus.append("LastUserConfirmedResolutionSizeX=").append(resW > 0 ? resW : 1280).append('\n');
         gus.append("LastUserConfirmedResolutionSizeY=").append(resH > 0 ? resH : 720).append('\n');
         gus.append("FullscreenMode=1\n");
-        gus.append("FrameRateLimit=").append(fpsCap).append(".000000\n");
+        gus.append("FrameRateLimit=0.000000\n");
         gus.append('\n');
         gus.append("[ScalabilityGroups]\n");
         gus.append("sg.ResolutionQuality=").append(gfxScale).append(".000000\n");
@@ -302,6 +307,77 @@ final class UeEngineIniWriter {
         } else if (scalFile.exists()) {
             scalFile.delete();
         }
+
+        // Build #44: Auto-seed MirrorRes=0 (Low) in Settings.sav on Low preset so mirrors never reset to Medium.
+        if (isLow) {
+            seedMirrorResLow(new File(saveDir, "SaveGames/Settings.sav"));
+        }
+    }
+
+    private static void seedMirrorResLow(File savFile) {
+        if (savFile == null || !savFile.isFile() || savFile.length() < 64 || savFile.length() > 65536) return;
+        try {
+            byte[] data = new byte[(int) savFile.length()];
+            try (java.io.FileInputStream is = new java.io.FileInputStream(savFile)) {
+                int off = 0, rd;
+                while (off < data.length && (rd = is.read(data, off, data.length - off)) > 0) off += rd;
+                if (off != data.length) return;
+            }
+            if (data.length < 64 || data[0] != 'G' || data[1] != 'V' || data[2] != 'A' || data[3] != 'S') return;
+            byte[] key = new byte[] {
+                0x0a, 0x00, 0x00, 0x00, 'M', 'i', 'r', 'r', 'o', 'r', 'R', 'e', 's', 0x00,
+                0x0c, 0x00, 0x00, 0x00, 'I', 'n', 't', 'P', 'r', 'o', 'p', 'e', 'r', 't', 'y', 0x00,
+                0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+            };
+            int pos = indexOfBytes(data, key);
+            if (pos >= 0 && pos + key.length + 4 <= data.length) {
+                int valOff = pos + key.length;
+                if (data[valOff] == 0 && data[valOff + 1] == 0 && data[valOff + 2] == 0 && data[valOff + 3] == 0) {
+                    return;
+                }
+                data[valOff] = 0;
+                data[valOff + 1] = 0;
+                data[valOff + 2] = 0;
+                data[valOff + 3] = 0;
+                try (FileOutputStream os = new FileOutputStream(savFile)) {
+                    os.write(data);
+                    os.flush();
+                }
+                return;
+            }
+            byte[] tail = new byte[] { 0x05, 0x00, 0x00, 0x00, 'N', 'o', 'n', 'e', 0x00, 0x00, 0x00, 0x00, 0x00 };
+            if (data.length >= tail.length) {
+                int tailStart = data.length - tail.length;
+                boolean match = true;
+                for (int i = 0; i < tail.length; i++) {
+                    if (data[tailStart + i] != tail[i]) { match = false; break; }
+                }
+                if (match) {
+                    byte[] out = new byte[data.length + key.length + 4];
+                    System.arraycopy(data, 0, out, 0, tailStart);
+                    System.arraycopy(key, 0, out, tailStart, key.length);
+                    // 4 zero bytes for int32 MirrorRes=0 already zero-initialized
+                    System.arraycopy(tail, 0, out, tailStart + key.length + 4, tail.length);
+                    try (FileOutputStream os = new FileOutputStream(savFile)) {
+                        os.write(out);
+                        os.flush();
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "seedMirrorResLow skipped: " + t.getMessage());
+        }
+    }
+
+    private static int indexOfBytes(byte[] hay, byte[] needle) {
+        outer:
+        for (int i = 0; i <= hay.length - needle.length; i++) {
+            for (int j = 0; j < needle.length; j++) {
+                if (hay[i + j] != needle[j]) continue outer;
+            }
+            return i;
+        }
+        return -1;
     }
 
     private static boolean isNonAdrenoDevice() {

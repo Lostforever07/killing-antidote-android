@@ -1289,6 +1289,8 @@ pub unsafe extern "C" fn w64_jit_init(
         0x18c1b2290, 0x18c1a1b70, 0x142cf6ce0, 0x1424b2760,
         0x142355c00, 0x1421f93d0, 0x142a72f70, 0x142566050,
         0x142afa7b0,
+        // Build #44 (code 1049): final 4 boot s=2 call64 targets from Build #43 log
+        0x14291a540, 0x142cfae40, 0x142c6acf0, 0x142c41d60,
     ];
     let mut promoted = 0usize;
     for &va in HOT_ICALL_TARGETS {

@@ -1393,6 +1393,10 @@ pub fn patch_unaligned_sigbus_sites(guest_va: u64, bytes: &mut [u8]) -> u64 {
         // Build #43 (v32 shifted offsets from 18-min Build #42 Poco F7 log)
         (0x1408bd8f0, 0x148), // 5M hits:    LDAPR X2, [X7] (8B unaligned, v32 shifted from 0x138)
         (0x142fae540, 0x52c), // 100+ hits:  LDAPR W2, [X12] (4B unaligned, v32 shifted from 0x508)
+        // Build #44 (final 3 v32 shifted offsets from Build #43 Poco F7 log)
+        (0x142aab5f0, 0x164), // 10k hits:   LDAPR (8B unaligned, v32 shifted from 0x14c)
+        (0x1425a5790, 0x3ac), // 100 hits:   LDAPR (8B unaligned, v32 shifted from 0x394)
+        (0x142bb64f0, 0x3ac), // 1 hit:      LDAPR (8B unaligned, v32 shifted from 0x390)
     ];
     const MASK: u32 = 0x3FFF_FC00;
     const LDAR: u32 = 0x08DF_FC00;
