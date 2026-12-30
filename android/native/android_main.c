@@ -1056,16 +1056,16 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     }
     if (is_panvk) {
         setenv("SOTTR_PANVK", "1", 1);
-        /* Build #52: Disable Mesa disk shader cache on PanVK (catches renamed .so before DXVK VkDevice)
-         * and force W64_LOW_TEX=256 (overwrite=1 because SottrActivity.java sets W64_LOW_TEX=0 for Adreno)
-         * to cut 2K/4K texture RAM on 8 GB Mali while keeping 1-mip skin/hair LUTs intact. */
+        /* Build #53: Keep W64_LOW_TEX=0 on PanVK (forcing W64_LOW_TEX=256 in Build #52 triggered
+         * instant UE4 crash at presents=1 on the first capped 2D texture/SRV) while keeping
+         * MESA_SHADER_CACHE_DISABLE=true so stale cross-driver Mesa caches cannot hang startup. */
         setenv("MESA_SHADER_CACHE_DISABLE", "true", 1);
-        setenv("W64_LOW_TEX", "256", 1);
+        setenv("W64_LOW_TEX", "0", 1);
 #ifdef M_DECAY_TIME
         /* Release freed Mesa shader-compiler heap pages back to Android quickly on PanVK. */
         mallopt(M_DECAY_TIME, 1);
 #endif
-        w64_log_error("[dxvk] PanVK active (%s): GPL=off, DescBuf=off, strict-barriers, cached-dyn=a, low-tex=256, mesa-cache=off, defrag=on, safe-vram",
+        w64_log_error("[dxvk] PanVK active (%s): GPL=off, DescBuf=off, strict-barriers, cached-dyn=a, low-tex=0, mesa-cache=off, defrag=on, safe-vram",
                       vk_sum ? vk_sum : "panvk");
     } else if (is_mali) {
         int has_bc = sottrHasVulkanBC();
