@@ -86,8 +86,10 @@ final class UeEngineIniWriter {
         int shadowCascades = shadowOff ? 0 : ("low".equals(preset) ? 1 : (highShadows ? 3 : 2));
         int shadowQual = shadowOff ? 0 : (shadowLow ? 2 : (highShadows ? 3 : 2));
 
-        // AA quality
-        int aaQual = "off".equals(aa) ? 0 : ("smaa".equals(aa) ? 2 : 3);
+        // AA quality: sg.AntiAliasingQuality (0=Off, 1=FXAA/Medium, 2=Lightest TAA/High)
+        // and r.PostProcessAAQuality (0=Off, 2=FXAA, 3=Lightest TAA)
+        int aaQual = "off".equals(aa) ? 0 : ("smaa".equals(aa) ? 1 : 2);
+        int ppAaQual = "off".equals(aa) ? 0 : ("smaa".equals(aa) ? 2 : 3);
         int aaMethod = "off".equals(aa) ? 0 : ("smaa".equals(aa) ? 1 : 2); // 0=None, 1=FXAA, 2=TAA
 
         // Texture pool + silent Mip LOD bias (safe for Android devices while avoiding OOM)
@@ -154,6 +156,9 @@ final class UeEngineIniWriter {
             eng.append("r.TranslucencyVolumeBlur=0\n");
             eng.append("r.SSS.SampleSet=0\n");
             eng.append("r.EmitterSpawnRateScale=0.6\n");
+            eng.append("fx.MaxCPUParticlesPerEmitter=64\n");
+            eng.append("r.SkeletalMeshLODBias=1\n");
+            eng.append("r.Decal.FadeScreenSizeMult=2.0\n");
             eng.append("r.AllowPointLightCubemapShadows=0\n");
             if (!dof) {
                 eng.append("r.SeparateTranslucency=0\n");
@@ -195,7 +200,7 @@ final class UeEngineIniWriter {
         eng.append("r.ToneMapper.Sharpen=0.5\n");
         eng.append("r.MotionBlurQuality=").append(motionBlur ? 3 : 0).append('\n');
         eng.append("r.DepthOfFieldQuality=").append(dof ? 2 : 0).append('\n');
-        eng.append("r.PostProcessAAQuality=").append(aaQual).append('\n');
+        eng.append("r.PostProcessAAQuality=").append(ppAaQual).append('\n');
         eng.append("r.DefaultFeature.AntiAliasing=").append(aaMethod).append('\n');
         eng.append("r.ScreenPercentage=").append(gfxScale).append('\n');
         eng.append("r.Streaming.PoolSize=").append(poolMb).append('\n');

@@ -1268,9 +1268,9 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                     if (gm && cs && adpf_report) {
                         void* mgr = gm();
                         prctl(PR_SET_TIMERSLACK, 1000UL, 0, 0, 0);
-                        /* Perf #80: lower ADPF target 22ms -> 14ms so PowerHAL boosts cpu7
-                         * toward 2956-3014MHz when thr-cpu is 18-20ms (W64_ADPF_TARGET_MS override). */
-                        long long adpf_ms = 14;
+                        /* Perf #80/#90: 12ms ADPF target so PowerHAL keeps cpu7 (GameThread) and
+                         * cpu4 (RenderThread) boosted instead of dipping to 1516MHz on 17-23ms spikes. */
+                        long long adpf_ms = 12;
                         const char* e_at = getenv("W64_ADPF_TARGET_MS");
                         if (e_at && e_at[0]) {
                             long long v = atoll(e_at);

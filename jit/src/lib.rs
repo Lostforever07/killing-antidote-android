@@ -1285,6 +1285,10 @@ pub unsafe extern "C" fn w64_jit_init(
         // Build #41 (code 1046): 7 hot s=2/3 call64 targets from gameplay log
         0x18c1b2280, 0x18c0a2060, 0x14255f180, 0x142f24760,
         0x1428a4160, 0x1422c6300, 0x14229b510,
+        // Build #43 (code 1048): 9 hot s=2 call64 targets from 18-min gameplay log
+        0x18c1b2290, 0x18c1a1b70, 0x142cf6ce0, 0x1424b2760,
+        0x142355c00, 0x1421f93d0, 0x142a72f70, 0x142566050,
+        0x142afa7b0,
     ];
     let mut promoted = 0usize;
     for &va in HOT_ICALL_TARGETS {
