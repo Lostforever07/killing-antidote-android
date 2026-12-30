@@ -1236,6 +1236,9 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
             static fn_report adpf_report = nullptr;
             static fn_set_threads adpf_set_threads = nullptr;
             static int32_t render_tid = 0;
+            static int32_t switch_cand_tid = 0;
+            static int switch_cand_streak = 0;
+            static int render_tid_switched = 0;
             static uint32_t last_worker_gen = 0xFFFFFFFFu;
             static int32_t dxvk_cs_tids[4] = {0};
             static int dxvk_cs_cnt = 0;
@@ -1396,6 +1399,69 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                 w64_log_error("[perf] render-tid=%d adpf=%s big-mask=0x%lx reserved=0x%lx nice=%d sched-opt=%d",
                               tid, adpf_sess ? "ok" : "null", big_mask, reserved_mask, r_nice, sched_opt);
                 w64_prof_start_render_tid(tid);
+            } else {
+                /* Build #50 (Perf #92): UE4 calls Present() from a startup thread during boot,
+                 * then moves Present() to SDLThread (game_tid) during gameplay. Follow a stable
+                 * 3-frame switch so g_render_tid, g_prime_mask, worker fast-core pool, Perf #80
+                 * spin, w64_yield_backoff, ADPF, and render-wait/f track the active render thread. */
+                thread_local int32_t tl_pres_tid = 0;
+                if (!tl_pres_tid) tl_pres_tid = (int32_t)syscall(SYS_gettid);
+                if (tl_pres_tid > 0 && tl_pres_tid != render_tid) {
+                    if (tl_pres_tid == switch_cand_tid) {
+                        switch_cand_streak++;
+                    } else {
+                        switch_cand_tid = tl_pres_tid;
+                        switch_cand_streak = 1;
+                    }
+                    if (switch_cand_streak >= 3) {
+                        int32_t old_rtid = render_tid;
+                        render_tid = tl_pres_tid;
+                        switch_cand_tid = 0;
+                        switch_cand_streak = 0;
+                        render_tid_switched = 1;
+                        unsigned long new_res_mask = 0;
+                        long ncpu_sw = sysconf(_SC_NPROCESSORS_ONLN);
+                        int32_t gtid_sw = w64_get_game_tid();
+                        if (ncpu_sw >= 4 && ncpu_sw <= 64) {
+                            cpu_set_t rcur;
+                            CPU_ZERO(&rcur);
+                            if (sched_getaffinity(render_tid, sizeof(rcur), &rcur) == 0) {
+                                int rcnt_sw = 0;
+                                unsigned long rm_sw = 0;
+                                for (long c = 0; c < ncpu_sw; c++) {
+                                    if (CPU_ISSET((int)c, &rcur)) { rm_sw |= (1UL << c); rcnt_sw++; }
+                                }
+                                if (rcnt_sw >= 1 && rcnt_sw <= 2) new_res_mask = rm_sw;
+                            }
+                            if (gtid_sw > 0 && gtid_sw != render_tid) {
+                                cpu_set_t gcur;
+                                CPU_ZERO(&gcur);
+                                if (sched_getaffinity(gtid_sw, sizeof(gcur), &gcur) == 0) {
+                                    int gcnt_sw = 0;
+                                    unsigned long gm_sw = 0;
+                                    for (long c = 0; c < ncpu_sw; c++) {
+                                        if (CPU_ISSET((int)c, &gcur)) { gm_sw |= (1UL << c); gcnt_sw++; }
+                                    }
+                                    if (gcnt_sw == 1) new_res_mask |= gm_sw;
+                                }
+                            }
+                        }
+                        w64_set_render_info(render_tid, new_res_mask);
+                        const char* e_so_sw = getenv("W64_SCHED_OPT");
+                        if (!e_so_sw || e_so_sw[0] != '0') {
+                            setpriority(PRIO_PROCESS, (id_t)render_tid, -8);
+                            if (old_rtid > 0 && old_rtid != gtid_sw) {
+                                setpriority(PRIO_PROCESS, (id_t)old_rtid, 0);
+                            }
+                        }
+                        last_worker_gen = 0xFFFFFFFFu;
+                        w64_log_error("[perf92] render-tid switched %d -> %d (game-tid=%d) reserved=0x%lx",
+                                      old_rtid, render_tid, gtid_sw, new_res_mask);
+                    }
+                } else {
+                    switch_cand_tid = 0;
+                    switch_cand_streak = 0;
+                }
             }
             /* Perf #69 + #82: isolate dxvk-shader*, dxvk-cs, and early guest workers off the prime core
              * so SDLThread (pinned to big_mask) is never preempted by shader compilation or workers.
@@ -1412,6 +1478,24 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                 static unsigned long saved_prime_mask = 0;
                 static int saved_prime_cnt = 0;
                 static long s_g_cur_cpu = -1;
+                static unsigned long active_target_mask = 0;
+                static int active_target_cnt = 0;
+                static int therm_low_streak = 0;
+                static int therm_hi_streak = 0;
+                static int s_logged_split = 0;
+                if (render_tid_switched) {
+                    render_tid_switched = 0;
+                    saved_prime_mask = 0;
+                    saved_prime_cnt = 0;
+                    active_target_mask = 0;
+                    active_target_cnt = 0;
+                    therm_low_streak = 0;
+                    therm_hi_streak = 0;
+                    iso_cnt = 0;
+                    iso_frame = 0;
+                    dxvk_cs_cnt = 0;
+                    s_logged_split = 0;
+                }
                 if (sched_opt_cached < 0) {
                     const char* e_so = getenv("W64_SCHED_OPT");
                     sched_opt_cached = (!e_so || e_so[0] != '0') ? 1 : 0;
@@ -1482,10 +1566,6 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                          * while another fast core runs >= 1800MHz (e.g. HyperOS Joyose capping cpu7 to 633MHz).
                          * Killswitch: W64_THERM_MIGRATE=0 disables fallback. */
                         static int therm_mig_cached = -1;
-                        static unsigned long active_target_mask = 0;
-                        static int active_target_cnt = 0;
-                        static int therm_low_streak = 0;
-                        static int therm_hi_streak = 0;
                         static int therm_mig_logs = 0;
                         if (therm_mig_cached < 0) {
                             const char* e_tm = getenv("W64_THERM_MIGRATE");
@@ -1730,7 +1810,6 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                                  * while background dxvk-shader* compiles stay on efficiency cores (e.g. cpu0-1 = 0x03).
                                  * Killswitch: W64_WORKER_FAST_CORES=0 reverts to #69 uniform non_prime mask. */
                                 static int s_fast_cores = -1;
-                                static int s_logged_split = 0;
                                 if (s_fast_cores < 0) {
                                     const char* ef = getenv("W64_WORKER_FAST_CORES");
                                     s_fast_cores = (!ef || ef[0] != '0') ? 1 : 0;
@@ -1998,9 +2077,9 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                       closedir(d);
                       return cnt;
                   };
-                  if (ok == 1200 || ok == 3000 || ok == 6000) {
+                  if (ok == 1200 || ok == 3000 || ok == 6000 || ok == 9600) {
                       nsnap0 = read_thr(snap0, 64);
-                  } else if ((ok == 1800 || ok == 3600 || ok == 6600) && nsnap0 > 0) {
+                  } else if ((ok == 1800 || ok == 3600 || ok == 6600 || ok == 10200) && nsnap0 > 0) {
                       ThrSnap snap1[64];
                       int nsnap1 = read_thr(snap1, 64);
                       struct Delta { int tid; char comm[20]; double ms; };
