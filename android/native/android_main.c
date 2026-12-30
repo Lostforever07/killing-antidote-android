@@ -910,6 +910,14 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
         mkdirs(mcache);
         setenv("MESA_SHADER_CACHE_DIR", mcache, 0);
         setenv("XDG_CACHE_HOME", mcache, 0);
+        /* Build #52: Disable Mesa disk shader cache on PanVK before driver dlopen so
+         * stale/cross-driver PanVK cache entries cannot deadlock UE4 startup at presents=2. */
+        const char *vk_lib0 = getenv("SOTTR_VK_DRIVER_LIB");
+        const char *vk_nam0 = getenv("SOTTR_VK_DRIVER_NAME");
+        if ((vk_lib0 && (strcasestr(vk_lib0, "panvk") || strcasestr(vk_lib0, "panfrost") || strcasestr(vk_lib0, "fristone"))) ||
+            (vk_nam0 && (strcasestr(vk_nam0, "panvk") || strcasestr(vk_nam0, "panfrost") || strcasestr(vk_nam0, "fristone")))) {
+            setenv("MESA_SHADER_CACHE_DISABLE", "true", 1);
+        }
     }
     {
         char errp[1200];
@@ -1048,13 +1056,16 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     }
     if (is_panvk) {
         setenv("SOTTR_PANVK", "1", 1);
-        /* Cut decoded texture RAM by 4x on PanVK (killswitch: W64_LOW_TEX=0). */
-        setenv("W64_LOW_TEX", "64", 0);
+        /* Build #52: Disable Mesa disk shader cache on PanVK (catches renamed .so before DXVK VkDevice)
+         * and force W64_LOW_TEX=256 (overwrite=1 because SottrActivity.java sets W64_LOW_TEX=0 for Adreno)
+         * to cut 2K/4K texture RAM on 8 GB Mali while keeping 1-mip skin/hair LUTs intact. */
+        setenv("MESA_SHADER_CACHE_DISABLE", "true", 1);
+        setenv("W64_LOW_TEX", "256", 1);
 #ifdef M_DECAY_TIME
         /* Release freed Mesa shader-compiler heap pages back to Android quickly on PanVK. */
         mallopt(M_DECAY_TIME, 1);
 #endif
-        w64_log_error("[dxvk] PanVK active (%s): GPL=off, DescBuf=off, strict-barriers, cached-dyn=a, low-tex=64, defrag=on, safe-vram",
+        w64_log_error("[dxvk] PanVK active (%s): GPL=off, DescBuf=off, strict-barriers, cached-dyn=a, low-tex=256, mesa-cache=off, defrag=on, safe-vram",
                       vk_sum ? vk_sum : "panvk");
     } else if (is_mali) {
         int has_bc = sottrHasVulkanBC();
