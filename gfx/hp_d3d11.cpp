@@ -1239,6 +1239,9 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
             static int32_t switch_cand_tid = 0;
             static int switch_cand_streak = 0;
             static int render_tid_switched = 0;
+            static long dual_pin_core_a = -1;
+            static long dual_pin_core_b = -1;
+            static unsigned long switched_pin_mask = 0;
             static uint32_t last_worker_gen = 0xFFFFFFFFu;
             static int32_t dxvk_cs_tids[4] = {0};
             static int dxvk_cs_cnt = 0;
@@ -1376,6 +1379,8 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                         if (freqs[c] > fb_best) { fb_best = freqs[c]; core_b = c; }
                     }
                     if (core_a >= 0 && core_b >= 0 && core_a != core_b) {
+                        dual_pin_core_a = core_a;
+                        dual_pin_core_b = core_b;
                         game_core_mask = (1UL << core_a);
                         big_mask = (1UL << core_b);
                         reserved_mask = game_core_mask | big_mask;
@@ -1400,10 +1405,9 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                               tid, adpf_sess ? "ok" : "null", big_mask, reserved_mask, r_nice, sched_opt);
                 w64_prof_start_render_tid(tid);
             } else {
-                /* Build #50 (Perf #92): UE4 calls Present() from a startup thread during boot,
-                 * then moves Present() to SDLThread (game_tid) during gameplay. Follow a stable
-                 * 3-frame switch so g_render_tid, g_prime_mask, worker fast-core pool, Perf #80
-                 * spin, w64_yield_backoff, ADPF, and render-wait/f track the active render thread. */
+                /* Build #51 (Perf #92 fix): UE4 spawns a new RenderThread after boot (e.g. 27887 -> 28164)
+                 * distinct from SDLThread (game_tid). Pin a switched render_tid != game_tid to dual_pin_core_b
+                 * (e.g. cpu4 / 0x10) so perf82 never pins it onto dual_pin_core_a (cpu7 / 0x80) with game_tid. */
                 thread_local int32_t tl_pres_tid = 0;
                 if (!tl_pres_tid) tl_pres_tid = (int32_t)syscall(SYS_gettid);
                 if (tl_pres_tid > 0 && tl_pres_tid != render_tid) {
@@ -1419,10 +1423,34 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                         switch_cand_tid = 0;
                         switch_cand_streak = 0;
                         render_tid_switched = 1;
+                        switched_pin_mask = 0;
                         unsigned long new_res_mask = 0;
                         long ncpu_sw = sysconf(_SC_NPROCESSORS_ONLN);
                         int32_t gtid_sw = w64_get_game_tid();
-                        if (ncpu_sw >= 4 && ncpu_sw <= 64) {
+                        const char* e_so_sw = getenv("W64_SCHED_OPT");
+                        int so_sw = (!e_so_sw || e_so_sw[0] != '0') ? 1 : 0;
+                        if (so_sw && dual_pin_core_a >= 0 && dual_pin_core_b >= 0 && dual_pin_core_a != dual_pin_core_b) {
+                            unsigned long mask_a = (1UL << dual_pin_core_a);
+                            unsigned long mask_b = (1UL << dual_pin_core_b);
+                            if (render_tid != gtid_sw) {
+                                cpu_set_t rset;
+                                CPU_ZERO(&rset); CPU_SET((int)dual_pin_core_b, &rset);
+                                sched_setaffinity(render_tid, sizeof(rset), &rset);
+                                switched_pin_mask = mask_b;
+                                new_res_mask = mask_a | mask_b;
+                                if (gtid_sw > 0) {
+                                    cpu_set_t gset;
+                                    CPU_ZERO(&gset); CPU_SET((int)dual_pin_core_a, &gset);
+                                    sched_setaffinity(gtid_sw, sizeof(gset), &gset);
+                                }
+                            } else {
+                                cpu_set_t rset;
+                                CPU_ZERO(&rset); CPU_SET((int)dual_pin_core_a, &rset);
+                                sched_setaffinity(render_tid, sizeof(rset), &rset);
+                                switched_pin_mask = mask_a;
+                                new_res_mask = mask_a;
+                            }
+                        } else if (ncpu_sw >= 4 && ncpu_sw <= 64) {
                             cpu_set_t rcur;
                             CPU_ZERO(&rcur);
                             if (sched_getaffinity(render_tid, sizeof(rcur), &rcur) == 0) {
@@ -1431,7 +1459,10 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                                 for (long c = 0; c < ncpu_sw; c++) {
                                     if (CPU_ISSET((int)c, &rcur)) { rm_sw |= (1UL << c); rcnt_sw++; }
                                 }
-                                if (rcnt_sw >= 1 && rcnt_sw <= 2) new_res_mask = rm_sw;
+                                if (rcnt_sw >= 1 && rcnt_sw <= 2) {
+                                    switched_pin_mask = rm_sw;
+                                    new_res_mask = rm_sw;
+                                }
                             }
                             if (gtid_sw > 0 && gtid_sw != render_tid) {
                                 cpu_set_t gcur;
@@ -1447,16 +1478,15 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                             }
                         }
                         w64_set_render_info(render_tid, new_res_mask);
-                        const char* e_so_sw = getenv("W64_SCHED_OPT");
-                        if (!e_so_sw || e_so_sw[0] != '0') {
+                        if (so_sw) {
                             setpriority(PRIO_PROCESS, (id_t)render_tid, -8);
                             if (old_rtid > 0 && old_rtid != gtid_sw) {
                                 setpriority(PRIO_PROCESS, (id_t)old_rtid, 0);
                             }
                         }
                         last_worker_gen = 0xFFFFFFFFu;
-                        w64_log_error("[perf92] render-tid switched %d -> %d (game-tid=%d) reserved=0x%lx",
-                                      old_rtid, render_tid, gtid_sw, new_res_mask);
+                        w64_log_error("[perf92] render-tid switched %d -> %d (game-tid=%d) pin=0x%lx reserved=0x%lx",
+                                      old_rtid, render_tid, gtid_sw, switched_pin_mask, new_res_mask);
                     }
                 } else {
                     switch_cand_tid = 0;
@@ -1485,8 +1515,8 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
                 static int s_logged_split = 0;
                 if (render_tid_switched) {
                     render_tid_switched = 0;
-                    saved_prime_mask = 0;
-                    saved_prime_cnt = 0;
+                    saved_prime_mask = switched_pin_mask;
+                    saved_prime_cnt = switched_pin_mask ? __builtin_popcountl(switched_pin_mask) : 0;
                     active_target_mask = 0;
                     active_target_cnt = 0;
                     therm_low_streak = 0;
