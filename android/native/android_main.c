@@ -989,6 +989,15 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
      * a proven custom driver then only swaps the raw entry under the
      * trampoline, and a failed probe leaves System + Win-FG wired.
      * No DXVK Vulkan call runs during init. */
+    {
+        /* Build #48: Set VKBRIDGE_COMPILE_THREADS=1 BEFORE loading MaliBridge so vkbridge-server
+         * inherits it on <=8 GB phones and avoids 4-thread shader-compiler RAM spikes at logo. */
+        long pages = sysconf(_SC_PHYS_PAGES);
+        long pgsz = sysconf(_SC_PAGESIZE);
+        if (pages > 0 && pgsz > 0 && (uint64_t)pages * (uint64_t)pgsz <= (9ULL << 30)) {
+            setenv("VKBRIDGE_COMPILE_THREADS", "1", 0);
+        }
+    }
     sottr_dxvk_modern_init();
     sottrLoadCustomVulkanDriver(vk_tmp ? vk_tmp : w64_userdir);
     /* dxvk-only-v2 per-driver dxvk271 cache namespace, now that
@@ -1204,11 +1213,16 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
                     fprintf(cf, "d3d11.samplerAnisotropy = 0\n");
             }
             if ((is_panvk || is_malibridge) && low_ram0) {
-                /* PanVK or MaliBridge on <=8 GB Mali devices: 1024 MiB cap forces aggressive asset eviction below Android LMK cliff */
-                fprintf(cf, "dxgi.maxDeviceMemory = 1024\n");
+                /* Build #48: PanVK or MaliBridge on <=8 GB devices: 512 MiB device+shared cap
+                 * + single vkbridge compiler thread keeps free RAM safely above Android 16 LMKD cliff. */
+                fprintf(cf, "dxgi.maxDeviceMemory = 512\n");
+                fprintf(cf, "dxgi.maxSharedMemory = 512\n");
                 if (is_malibridge) {
-                    w64_log_error("[dxvk] MaliBridge <=8GB memory diet: maxDeviceMemory=1024, compThreads=%d, M_DECAY_TIME=1", comp_thr);
+                    setenv("VKBRIDGE_COMPILE_THREADS", "1", 0);
                 }
+                w64_log_error("[dxvk] %s <=8GB memory diet: maxDeviceMemory=512, maxSharedMemory=512, compThreads=%d, vkbridgeThreads=%s, M_DECAY_TIME=1",
+                              is_malibridge ? "MaliBridge" : "PanVK", comp_thr,
+                              is_malibridge ? "1" : "n/a");
             } else if (is_panvk || is_mali_low || low_ram0) {
                 /* PanVK, mid-range Mali (G57/G68/G615), or <=8 GB devices: cap DXGI VRAM at 1536 MiB */
                 fprintf(cf, "dxgi.maxDeviceMemory = 1536\n");

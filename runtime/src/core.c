@@ -342,7 +342,25 @@ w64_fn w64_find(const char *dll, const char *name)
     return NULL;
 }
 
-typedef struct { w64_fn fn; const char *dll, *name; uint8_t no_xmm; } slot_t;
+/* Perf #92: direct zero-copy SeCpu fast-path IDs for the hottest pure-leaf Win32/CRT imports. */
+enum {
+    HLE_FAST_NONE = 0,
+    HLE_FAST_TLS_GET = 1,
+    HLE_FAST_TLS_SET = 2,
+    HLE_FAST_GET_TID = 3,
+    HLE_FAST_GET_PID = 4,
+    HLE_FAST_GET_CUR_THR = 5,
+    HLE_FAST_GET_CUR_PROC = 6,
+    HLE_FAST_GET_LAST_ERR = 7,
+    HLE_FAST_SET_LAST_ERR = 8,
+    HLE_FAST_QPC = 9,
+    HLE_FAST_QPF = 10,
+    HLE_FAST_MEMCPY = 11,
+    HLE_FAST_MEMMOVE = 12,
+    HLE_FAST_MEMSET = 13,
+    HLE_FAST_MEMCMP = 14,
+};
+typedef struct { w64_fn fn; const char *dll, *name; uint8_t no_xmm; uint8_t fast_id; } slot_t;
 static slot_t g_slots[W64_SENT_SLOTS];
 static uint32_t g_nslots;
 static pthread_mutex_t g_slot_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -392,6 +410,26 @@ static uint8_t is_leaf_no_xmm_import(const char *name)
     return 0;
 }
 
+static uint8_t hle_fast_id_for_name(const char *name)
+{
+    if (!name) return HLE_FAST_NONE;
+    if (strcmp(name, "TlsGetValue") == 0) return HLE_FAST_TLS_GET;
+    if (strcmp(name, "TlsSetValue") == 0) return HLE_FAST_TLS_SET;
+    if (strcmp(name, "GetCurrentThreadId") == 0) return HLE_FAST_GET_TID;
+    if (strcmp(name, "GetCurrentProcessId") == 0) return HLE_FAST_GET_PID;
+    if (strcmp(name, "GetCurrentThread") == 0) return HLE_FAST_GET_CUR_THR;
+    if (strcmp(name, "GetCurrentProcess") == 0) return HLE_FAST_GET_CUR_PROC;
+    if (strcmp(name, "GetLastError") == 0) return HLE_FAST_GET_LAST_ERR;
+    if (strcmp(name, "SetLastError") == 0) return HLE_FAST_SET_LAST_ERR;
+    if (strcmp(name, "QueryPerformanceCounter") == 0) return HLE_FAST_QPC;
+    if (strcmp(name, "QueryPerformanceFrequency") == 0) return HLE_FAST_QPF;
+    if (strcmp(name, "memcpy") == 0) return HLE_FAST_MEMCPY;
+    if (strcmp(name, "memmove") == 0) return HLE_FAST_MEMMOVE;
+    if (strcmp(name, "memset") == 0) return HLE_FAST_MEMSET;
+    if (strcmp(name, "memcmp") == 0) return HLE_FAST_MEMCMP;
+    return HLE_FAST_NONE;
+}
+
 int w64_hle_is_no_xmm(uint64_t target)
 {
     if (!W64_IS_SENTINEL(target)) return 0;
@@ -408,6 +446,7 @@ uint64_t w64_hostfn(const char *name, w64_fn fn)
     uint32_t i = g_nslots++;
     g_slots[i].fn = fn; g_slots[i].name = name; g_slots[i].dll = "host";
     g_slots[i].no_xmm = is_leaf_no_xmm_import(name);
+    g_slots[i].fast_id = fn ? hle_fast_id_for_name(name) : HLE_FAST_NONE;
     pthread_mutex_unlock(&g_slot_mu);
     return HLE_SENTINEL(i);
 }
@@ -421,6 +460,7 @@ uint32_t w64_import_slot(const char *dll, const char *name)
     uint32_t i = g_nslots++;
     g_slots[i].fn = w64_find(dll, name); g_slots[i].name = name; g_slots[i].dll = dll;
     g_slots[i].no_xmm = is_leaf_no_xmm_import(name);
+    g_slots[i].fast_id = g_slots[i].fn ? hle_fast_id_for_name(name) : HLE_FAST_NONE;
     pthread_mutex_unlock(&g_slot_mu);
     return i;
 }
@@ -592,6 +632,113 @@ int w64_thread_resume(uint64_t tid)
     return prev;
 }
 CPU *w64_thread_cpu(uint64_t tid) { treg_t *t = treg_of(tid); return t ? t->c : NULL; }
+
+extern uint64_t w64_qpc(void);
+
+/* Perf #92: Zero-copy direct SeCpu HLE fast-path for pure-leaf Win32/CRT imports.
+ * Returns 1 if handled directly on r[0..15] (bypassing 256-byte register copy + dispatch),
+ * 2 if it is another no_xmm leaf import, or 0 for full sync + dispatch. */
+int w64_hle_try_fast_se(uint64_t r[16], uint64_t target)
+{
+    uint64_t i = (target - HLE_BASE) / HLE_STRIDE;
+    if (__builtin_expect(i >= g_nslots, 0)) return 0;
+    const slot_t *s = &g_slots[i];
+    if (__builtin_expect(!s->fn, 0)) return 0;
+    uint8_t fid = s->fast_id;
+    if (__builtin_expect(fid != HLE_FAST_NONE && !w64_trace && g_slot_stat == 0 && (!t_reg || !t_reg->suspend), 1)) {
+        switch (fid) {
+        case HLE_FAST_TLS_GET: {
+            uint32_t idx = (uint32_t)r[1];
+            w64_set_last_error(0);
+            if (__builtin_expect(idx < 64, 1)) {
+                r[0] = rd64((uint64_t)(uintptr_t)w64_teb + TEB_TLS_SLOTS + 8ull * (uint64_t)idx);
+            } else if (idx < 1088) {
+                uint64_t teb = (uint64_t)(uintptr_t)w64_teb;
+                uint64_t ex = rd64(teb + TEB_TLS_EXP);
+                if (!ex) { ex = (uint64_t)(uintptr_t)calloc(1024, 8); wr64(teb + TEB_TLS_EXP, ex); }
+                r[0] = rd64(ex + 8ull * (uint64_t)(idx - 64));
+            } else {
+                r[0] = 0;
+            }
+            r[4] += 8;
+            return 1;
+        }
+        case HLE_FAST_TLS_SET: {
+            uint32_t idx = (uint32_t)r[1];
+            if (__builtin_expect(idx < 64, 1)) {
+                wr64((uint64_t)(uintptr_t)w64_teb + TEB_TLS_SLOTS + 8ull * (uint64_t)idx, r[2]);
+                r[0] = 1;
+            } else if (idx < 1088) {
+                uint64_t teb = (uint64_t)(uintptr_t)w64_teb;
+                uint64_t ex = rd64(teb + TEB_TLS_EXP);
+                if (!ex) { ex = (uint64_t)(uintptr_t)calloc(1024, 8); wr64(teb + TEB_TLS_EXP, ex); }
+                wr64(ex + 8ull * (uint64_t)(idx - 64), r[2]);
+                r[0] = 1;
+            } else {
+                r[0] = 0;
+            }
+            r[4] += 8;
+            return 1;
+        }
+        case HLE_FAST_GET_TID:
+            r[0] = (uint32_t)w64_thread_id();
+            r[4] += 8;
+            return 1;
+        case HLE_FAST_GET_PID:
+            r[0] = 0x100;
+            r[4] += 8;
+            return 1;
+        case HLE_FAST_GET_CUR_THR:
+            r[0] = (uint64_t)-2;
+            r[4] += 8;
+            return 1;
+        case HLE_FAST_GET_CUR_PROC:
+            r[0] = (uint64_t)-1;
+            r[4] += 8;
+            return 1;
+        case HLE_FAST_GET_LAST_ERR:
+            r[0] = w64_get_last_error();
+            r[4] += 8;
+            return 1;
+        case HLE_FAST_SET_LAST_ERR:
+            w64_set_last_error((uint32_t)r[1]);
+            r[4] += 8;
+            return 1;
+        case HLE_FAST_QPC:
+            wr64(r[1], w64_qpc());
+            r[0] = 1;
+            r[4] += 8;
+            return 1;
+        case HLE_FAST_QPF:
+            wr64(r[1], 10000000ull);
+            r[0] = 1;
+            r[4] += 8;
+            return 1;
+        case HLE_FAST_MEMCPY:
+            if (r[1] && r[2] && r[8]) memcpy((void *)(uintptr_t)r[1], (const void *)(uintptr_t)r[2], (size_t)r[8]);
+            r[0] = r[1];
+            r[4] += 8;
+            return 1;
+        case HLE_FAST_MEMMOVE:
+            if (r[1] && r[2] && r[8]) memmove((void *)(uintptr_t)r[1], (const void *)(uintptr_t)r[2], (size_t)r[8]);
+            r[0] = r[1];
+            r[4] += 8;
+            return 1;
+        case HLE_FAST_MEMSET:
+            if (r[1] && r[8]) memset((void *)(uintptr_t)r[1], (int)(r[2] & 0xFFu), (size_t)r[8]);
+            r[0] = r[1];
+            r[4] += 8;
+            return 1;
+        case HLE_FAST_MEMCMP:
+            r[0] = (uint32_t)(r[8] ? memcmp((const void *)(uintptr_t)r[1], (const void *)(uintptr_t)r[2], (size_t)r[8]) : 0);
+            r[4] += 8;
+            return 1;
+        default:
+            break;
+        }
+    }
+    return s->no_xmm ? 2 : 0;
+}
 
 void dispatch(CPU *c, uint64_t target)
 {

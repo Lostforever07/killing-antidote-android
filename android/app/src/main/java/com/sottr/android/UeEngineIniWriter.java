@@ -98,13 +98,19 @@ final class UeEngineIniWriter {
                 : ("ultralow".equals(texQual) ? 768
                 : ("low".equals(texQual) ? 1024
                 : ("medium".equals(texQual) ? 1536 : 2048)));
+        boolean nonAdreno = isNonAdrenoDevice();
+        boolean lowRam8Gb = false;
         try {
             android.app.ActivityManager am = (android.app.ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
             if (am != null) {
                 android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
                 am.getMemoryInfo(mi);
-                if (mi.totalMem > 0L && mi.totalMem <= (9L << 30) && poolMb > 1024) {
-                    poolMb = 1024;
+                if (mi.totalMem > 0L && mi.totalMem <= (9L << 30)) {
+                    lowRam8Gb = true;
+                    int ramPoolCap = nonAdreno ? 512 : 1024;
+                    if (poolMb > ramPoolCap) {
+                        poolMb = ramPoolCap;
+                    }
                 }
             }
         } catch (Throwable ignored) {}
@@ -117,6 +123,9 @@ final class UeEngineIniWriter {
                 mipBias = "low".equals(texQual) ? 2.0f : ("medium".equals(texQual) ? 1.0f : 0.0f);
             }
         } catch (Throwable ignored) { mipBias = 0.0f; }
+        if (nonAdreno && lowRam8Gb && mipBias < 1.5f) {
+            mipBias = 1.5f;
+        }
         if (mipBias < 0.0f) mipBias = 0.0f;
         if (mipBias > 2.0f) mipBias = 2.0f;
 
@@ -238,7 +247,6 @@ final class UeEngineIniWriter {
         eng.append("au.DisableReverbSubmix=1\n");
         eng.append("au.BypassPlayWhenSilent=1\n");
         eng.append("au.FlushAudioRenderThreadOnGC=0\n");
-        boolean nonAdreno = isNonAdrenoDevice();
         if (nonAdreno) {
             // Build #32: Force single-threaded UE4 GC on Mali/non-Adreno devices to prevent
             // FMallocBinned2 early-free races during Menu -> Gameplay IncrementalPurgeGarbage.
