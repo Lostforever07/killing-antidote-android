@@ -48,6 +48,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import android.app.AlertDialog;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
+import android.content.pm.PackageInstaller;
+import android.provider.Settings;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import org.json.JSONArray;
@@ -234,7 +242,9 @@ public class Launcher extends Activity {
     private ProgressBar bar;
     private Button cancelBtn;
     private RowButton play, importBtn, packBtn, modsBtn, homeModsBtn;
-    private RowButton presetBtn, resBtn, fpsBtn, hudBtn, touchBtn, drvBtn, importDrvBtn, removeDrvBtn, clearJitBtn, copyLogBtn, exportLogBtn;
+    private RowButton presetBtn, resBtn, fpsBtn, hudBtn, touchBtn, drvBtn, importDrvBtn, removeDrvBtn, clearJitBtn, copyLogBtn, exportLogBtn, checkUpdateBtn;
+    private static final String ACTION_INSTALL_UPDATE = "com.tka.android.ACTION_INSTALL_UPDATE";
+    private BroadcastReceiver installUpdateReceiver;
     private RowButton perfAsyncBtn, perfAffinityBtn, perfLatencyBtn, perfCacheBtn, perfCpuCoresBtn;
     private RowButton aaBtn, motionBlurBtn, dofBtn, winfgBtn, upscaleBtn, sharpenBtn, langBtn;
     private RowButton gfxScaleBtn, gfxTexBtn, gfxShadowBtn, gfxContactBtn, gfxAoBtn,
@@ -1539,7 +1549,8 @@ public class Launcher extends Activity {
         }
         applyImmersive();
         migrateGfxRealV1(getSharedPreferences(PREFS, MODE_PRIVATE));
-        checkForAppUpdate();
+        registerInstallUpdateReceiver();
+        checkForAppUpdate(false);
         inputManager = (InputManager) getSystemService(INPUT_SERVICE);
         if (inputManager != null) inputManager.registerInputDeviceListener(gamepadListener, ui);
         for (File d : allImportDirs(this)) d.mkdirs();
@@ -1737,6 +1748,9 @@ public class Launcher extends Activity {
         }
         copyLogBtn = featureButton(R.string.btn_copy_log, v -> copyRuntimeLog());
         exportLogBtn = featureButton(R.string.btn_export_log, v -> exportRuntimeLog());
+        checkUpdateBtn = featureButton(0, v -> checkForAppUpdate(true));
+        checkUpdateBtn.setRow("Check for updates", "v" + BuildConfig.VERSION_NAME,
+                "Downloads and installs new GitHub releases directly in-app");
         RowButton githubBtn = featureButton(0, v -> {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW,
@@ -2419,7 +2433,8 @@ public class Launcher extends Activity {
         optPage.setOrientation(LinearLayout.VERTICAL);
         addTwoColGrid(optPage, SCREEN_OPTIONS, new RowButton[]{
                 importBtn, langBtn,
-                clearJitBtn, exportLogBtn
+                clearJitBtn, exportLogBtn,
+                checkUpdateBtn
         });
         addBlock(optPage, locationView, 0);
         FrameLayout options = innerScreen(SCREEN_OPTIONS, optPage, screenH, "SETTINGS");
@@ -3601,9 +3616,56 @@ public class Launcher extends Activity {
         if (play != null && importer == null) refresh();
     }
 
+    private void registerInstallUpdateReceiver() {
+        if (installUpdateReceiver != null) return;
+        installUpdateReceiver = new BroadcastReceiver() {
+            @Override public void onReceive(Context ctx, Intent intent) {
+                if (intent == null) return;
+                int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+                if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                    Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+                    if (confirm != null) {
+                        confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        try { startActivity(confirm); } catch (Throwable ignored) { }
+                    }
+                } else if (status == PackageInstaller.STATUS_SUCCESS) {
+                    showUpdateNotice("Update Installed", "The update was installed successfully.");
+                } else if (status != PackageInstaller.STATUS_FAILURE_ABORTED) {
+                    String msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+                    showUpdateNotice("Install Failed",
+                            (msg != null && !msg.isEmpty()) ? msg : "Could not install the update APK.");
+                }
+            }
+        };
+        IntentFilter f = new IntentFilter(ACTION_INSTALL_UPDATE);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(installUpdateReceiver, f, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(installUpdateReceiver, f);
+        }
+    }
 
-    /** v1.0.2: Non-blocking GitHub Releases check (silent if offline or up to date). */
-    private void checkForAppUpdate() {
+    private void showUpdateNotice(String title, String message) {
+        ui.post(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle(title)
+                    .setMessage(message)
+                    .setPositiveButton("OK", null)
+                    .show();
+        });
+    }
+
+    /** v1.0.2: Checks GitHub Releases (silent on startup, interactive when tapped in Settings). */
+    private void checkForAppUpdate(final boolean userInitiated) {
+        final AlertDialog[] checkingDlg = new AlertDialog[1];
+        if (userInitiated) {
+            checkingDlg[0] = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("Checking for Updates")
+                    .setMessage("Contacting GitHub Releases...")
+                    .setCancelable(true)
+                    .show();
+        }
         new Thread(() -> {
             HttpURLConnection conn = null;
             try {
@@ -3613,7 +3675,16 @@ public class Launcher extends Activity {
                 conn.setReadTimeout(6000);
                 conn.setRequestProperty("Accept", "application/vnd.github+json");
                 conn.setRequestProperty("User-Agent", "TKA-Android/" + BuildConfig.VERSION_NAME);
-                if (conn.getResponseCode() != 200) return;
+                int code = conn.getResponseCode();
+                if (code != 200) {
+                    if (userInitiated) {
+                        ui.post(() -> {
+                            if (checkingDlg[0] != null) checkingDlg[0].dismiss();
+                            showUpdateNotice("Update Check Failed", "GitHub returned HTTP " + code + ". Try again later.");
+                        });
+                    }
+                    return;
+                }
                 StringBuilder sb = new StringBuilder();
                 try (BufferedReader br = new BufferedReader(
                         new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
@@ -3622,11 +3693,20 @@ public class Launcher extends Activity {
                 }
                 JSONObject json = new JSONObject(sb.toString());
                 String tag = json.optString("tag_name", "").trim();
-                String remoteVer = tag.startsWith("v") || tag.startsWith("V") ? tag.substring(1) : tag;
-                if (remoteVer.isEmpty() || !isNewerVersion(remoteVer, BuildConfig.VERSION_NAME)) return;
+                String remoteVer = (tag.startsWith("v") || tag.startsWith("V")) ? tag.substring(1) : tag;
+                if (remoteVer.isEmpty() || !isNewerVersion(remoteVer, BuildConfig.VERSION_NAME)) {
+                    if (userInitiated) {
+                        ui.post(() -> {
+                            if (checkingDlg[0] != null) checkingDlg[0].dismiss();
+                            showUpdateNotice("Up to Date",
+                                    "You are already on the latest version (v" + BuildConfig.VERSION_NAME + ").");
+                        });
+                    }
+                    return;
+                }
                 String htmlUrl = json.optString("html_url",
                         "https://github.com/Lostforever07/killing-antidote-android/releases/latest");
-                String apkUrl = htmlUrl;
+                String apkUrl = "";
                 JSONArray assets = json.optJSONArray("assets");
                 if (assets != null) {
                     for (int i = 0; i < assets.length(); i++) {
@@ -3647,6 +3727,7 @@ public class Launcher extends Activity {
                 final String fHtml = htmlUrl;
                 final String fBody = body;
                 ui.post(() -> {
+                    if (checkingDlg[0] != null) checkingDlg[0].dismiss();
                     if (isFinishing() || isDestroyed()) return;
                     StringBuilder msg = new StringBuilder();
                     msg.append("Installed: v").append(BuildConfig.VERSION_NAME)
@@ -3657,26 +3738,180 @@ public class Launcher extends Activity {
                             this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                             .setTitle("Update Available: v" + fVer)
                             .setMessage(msg.toString())
-                            .setPositiveButton("Download", (d, w) -> {
-                                try {
-                                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fApk)));
-                                } catch (Throwable ignored) { }
-                            })
                             .setNegativeButton("Later", null);
-                    if (!fApk.equals(fHtml)) {
-                        bld.setNeutralButton("Release Page", (d, w) -> {
-                            try {
-                                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fHtml)));
-                            } catch (Throwable ignored) { }
+                    if (!fApk.isEmpty()) {
+                        bld.setPositiveButton("Update Now", (d, w) -> downloadAndInstallApk(fApk, fVer, fHtml));
+                        bld.setNeutralButton("GitHub", (d, w) -> {
+                            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fHtml))); }
+                            catch (Throwable ignored) { }
+                        });
+                    } else {
+                        bld.setPositiveButton("Open GitHub", (d, w) -> {
+                            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fHtml))); }
+                            catch (Throwable ignored) { }
                         });
                     }
                     bld.show();
                 });
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                if (userInitiated) {
+                    ui.post(() -> {
+                        if (checkingDlg[0] != null) checkingDlg[0].dismiss();
+                        showUpdateNotice("Update Check Failed", "Could not reach GitHub. Check your internet connection.");
+                    });
+                }
             } finally {
                 if (conn != null) conn.disconnect();
             }
         }, "tka-update-check").start();
+    }
+
+    /** Downloads the release APK directly in-app and launches Android's native PackageInstaller. */
+    private void downloadAndInstallApk(final String apkUrl, final String version, final String fallbackHtml) {
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("Allow App Installs")
+                    .setMessage("Enable 'Allow from this source' so the app can install updates directly, then tap Check for updates again.")
+                    .setPositiveButton("Open Settings", (d, w) -> {
+                        try {
+                            Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:" + getPackageName()));
+                            startActivity(i);
+                        } catch (Throwable ignored) { }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
+
+        final boolean[] cancelled = {false};
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        box.setPadding(pad, pad / 2, pad, pad / 2);
+
+        final TextView pctTv = new TextView(this);
+        pctTv.setText("Connecting...");
+        pctTv.setTextColor(Color.WHITE);
+        box.addView(pctTv);
+
+        final ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        pb.setMax(100);
+        pb.setIndeterminate(true);
+        LinearLayout.LayoutParams pblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pblp.topMargin = pad / 2;
+        box.addView(pb, pblp);
+
+        final AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Downloading v" + version)
+                .setView(box)
+                .setCancelable(false)
+                .setNegativeButton("Cancel", (d, w) -> cancelled[0] = true)
+                .create();
+        dlg.show();
+
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            PackageInstaller.Session session = null;
+            try {
+                String curUrl = apkUrl;
+                for (int hop = 0; hop < 6; hop++) {
+                    conn = (HttpURLConnection) new URL(curUrl).openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    conn.setRequestProperty("User-Agent", "TKA-Android/" + BuildConfig.VERSION_NAME);
+                    int code = conn.getResponseCode();
+                    if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                        String loc = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        conn = null;
+                        if (loc == null || loc.isEmpty()) throw new Exception("Empty redirect");
+                        curUrl = loc;
+                    } else if (code == 200) {
+                        break;
+                    } else {
+                        throw new Exception("HTTP " + code);
+                    }
+                }
+                if (conn == null) throw new Exception("Too many redirects");
+                final long total = conn.getContentLengthLong();
+                PackageInstaller pi = getPackageManager().getPackageInstaller();
+                PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
+                        PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                if (total > 0) params.setSize(total);
+                int sid = pi.createSession(params);
+                session = pi.openSession(sid);
+
+                try (InputStream in = conn.getInputStream();
+                     OutputStream out = session.openWrite("tka_update.apk", 0, total > 0 ? total : -1)) {
+                    byte[] buf = new byte[65536];
+                    long done = 0;
+                    long lastUi = 0;
+                    int n;
+                    while ((n = in.read(buf)) >= 0) {
+                        if (cancelled[0]) {
+                            session.abandon();
+                            return;
+                        }
+                        out.write(buf, 0, n);
+                        done += n;
+                        long now = System.currentTimeMillis();
+                        if (now - lastUi >= 120 || (total > 0 && done >= total)) {
+                            lastUi = now;
+                            final long fDone = done;
+                            ui.post(() -> {
+                                if (total > 0) {
+                                    int pct = (int) Math.min(100, (fDone * 100L) / total);
+                                    pb.setIndeterminate(false);
+                                    pb.setProgress(pct);
+                                    pctTv.setText(String.format(Locale.US, "%d%%  (%.1f / %.1f MB)",
+                                            pct, fDone / 1048576.0, total / 1048576.0));
+                                } else {
+                                    pctTv.setText(String.format(Locale.US, "Downloaded %.1f MB...",
+                                            fDone / 1048576.0));
+                                }
+                            });
+                        }
+                    }
+                    session.fsync(out);
+                }
+
+                ui.post(() -> pctTv.setText("Starting installer..."));
+                Intent cb = new Intent(ACTION_INSTALL_UPDATE).setPackage(getPackageName());
+                int piFlags = PendingIntent.FLAG_UPDATE_CURRENT
+                        | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+                PendingIntent pending = PendingIntent.getBroadcast(this, sid, cb, piFlags);
+                session.commit(pending.getIntentSender());
+                session.close();
+                session = null;
+                ui.post(dlg::dismiss);
+            } catch (Throwable t) {
+                if (session != null) {
+                    try { session.abandon(); } catch (Throwable ignored) { }
+                    try { session.close(); } catch (Throwable ignored) { }
+                }
+                if (!cancelled[0]) {
+                    final String err = t.getMessage() != null ? t.getMessage() : "Download failed";
+                    ui.post(() -> {
+                        dlg.dismiss();
+                        if (isFinishing() || isDestroyed()) return;
+                        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                                .setTitle("Download Failed")
+                                .setMessage(err + "\n\nYou can open GitHub in your browser instead.")
+                                .setPositiveButton("Open GitHub", (d, w) -> {
+                                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fallbackHtml))); }
+                                    catch (Throwable ignored) { }
+                                })
+                                .setNegativeButton("Close", null)
+                                .show();
+                    });
+                }
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }, "tka-apk-download").start();
     }
 
     private static boolean isNewerVersion(String remote, String local) {
@@ -3704,6 +3939,10 @@ public class Launcher extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (installUpdateReceiver != null) {
+            try { unregisterReceiver(installUpdateReceiver); } catch (Throwable ignored) { }
+            installUpdateReceiver = null;
+        }
         if (inputManager != null) inputManager.unregisterInputDeviceListener(gamepadListener);
         super.onDestroy();
     }
