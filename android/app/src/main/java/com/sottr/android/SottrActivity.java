@@ -21,6 +21,10 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.graphics.Typeface;
 import android.util.TypedValue;
 import android.widget.Button;
@@ -254,8 +258,40 @@ public class SottrActivity extends SDLActivity {
                 + " layout=" + touchLayout + " state=" + padView.stateName());
     }
 
+    private void applyImmersiveFullscreen() {
+        Window w = getWindow();
+        if (w == null) return;
+        w.clearFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN);
+        w.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            w.setAttributes(lp);
+        }
+        View decor = w.getDecorView();
+        if (Build.VERSION.SDK_INT >= 30) {
+            w.setDecorFitsSystemWindows(false);
+            WindowInsetsController c = decor.getWindowInsetsController();
+            if (c != null) {
+                c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                c.setSystemBarsBehavior(
+                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        }
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        applyImmersiveFullscreen();
         // sottr-rumble-v1: poll only while resumed; tick() also gates on focus.
         rumbleResumed = true;
         rumbleHandler.removeCallbacks(rumblePoll);
@@ -276,7 +312,10 @@ public class SottrActivity extends SDLActivity {
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) refreshTouchVisibility("focus-gained");
+        if (hasFocus) {
+            applyImmersiveFullscreen();
+            refreshTouchVisibility("focus-gained");
+        }
         else { clearHardwareTriggers(-1); if (padView != null) padView.clearInput("focus loss"); }
         rumbleFocused = hasFocus;          // sottr-rumble-v1
         if (!hasFocus) stopRumble();
@@ -634,6 +673,11 @@ public class SottrActivity extends SDLActivity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        // v1.0.2: Override SDLActivity.onCreate() setWindowStyle(false) so AOSP / Retroid / Odin
+        // devices hide both status bar and navigation bar in sticky immersive fullscreen.
+        SDLActivity.setWindowStyle(true);
+        applyImmersiveFullscreen();
+        getWindow().getDecorView().post(this::applyImmersiveFullscreen);
         if (mSurface == null) return;
         initRumble();   // sottr-rumble-v1; polling starts in onResume
         android.content.Intent in = getIntent();

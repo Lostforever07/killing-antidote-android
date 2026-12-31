@@ -47,6 +47,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import android.app.AlertDialog;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
  * Start screen for Shadow of the Tomb Raider Android: locates or imports PC game data
@@ -1534,6 +1539,7 @@ public class Launcher extends Activity {
         }
         applyImmersive();
         migrateGfxRealV1(getSharedPreferences(PREFS, MODE_PRIVATE));
+        checkForAppUpdate();
         inputManager = (InputManager) getSystemService(INPUT_SERVICE);
         if (inputManager != null) inputManager.registerInputDeviceListener(gamepadListener, ui);
         for (File d : allImportDirs(this)) d.mkdirs();
@@ -3593,6 +3599,108 @@ public class Launcher extends Activity {
         updateJitCacheButton();
         updateSettingButtons();
         if (play != null && importer == null) refresh();
+    }
+
+
+    /** v1.0.2: Non-blocking GitHub Releases check (silent if offline or up to date). */
+    private void checkForAppUpdate() {
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL("https://api.github.com/repos/Lostforever07/killing-antidote-android/releases/latest");
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setConnectTimeout(6000);
+                conn.setReadTimeout(6000);
+                conn.setRequestProperty("Accept", "application/vnd.github+json");
+                conn.setRequestProperty("User-Agent", "TKA-Android/" + BuildConfig.VERSION_NAME);
+                if (conn.getResponseCode() != 200) return;
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(
+                        new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                }
+                JSONObject json = new JSONObject(sb.toString());
+                String tag = json.optString("tag_name", "").trim();
+                String remoteVer = tag.startsWith("v") || tag.startsWith("V") ? tag.substring(1) : tag;
+                if (remoteVer.isEmpty() || !isNewerVersion(remoteVer, BuildConfig.VERSION_NAME)) return;
+                String htmlUrl = json.optString("html_url",
+                        "https://github.com/Lostforever07/killing-antidote-android/releases/latest");
+                String apkUrl = htmlUrl;
+                JSONArray assets = json.optJSONArray("assets");
+                if (assets != null) {
+                    for (int i = 0; i < assets.length(); i++) {
+                        JSONObject a = assets.optJSONObject(i);
+                        if (a == null) continue;
+                        String name = a.optString("name", "");
+                        String dl = a.optString("browser_download_url", "");
+                        if (name.toLowerCase(Locale.ROOT).endsWith(".apk") && !dl.isEmpty()) {
+                            apkUrl = dl;
+                            break;
+                        }
+                    }
+                }
+                String body = json.optString("body", "").replace("\r", "").trim();
+                if (body.length() > 320) body = body.substring(0, 317).trim() + "...";
+                final String fVer = remoteVer;
+                final String fApk = apkUrl;
+                final String fHtml = htmlUrl;
+                final String fBody = body;
+                ui.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    StringBuilder msg = new StringBuilder();
+                    msg.append("Installed: v").append(BuildConfig.VERSION_NAME)
+                       .append("\nLatest: v").append(fVer);
+                    if (!fBody.isEmpty()) msg.append("\n\n").append(fBody);
+                    msg.append("\n\nInstalls over your current app without wiping game files, saves, or mods.");
+                    AlertDialog.Builder bld = new AlertDialog.Builder(
+                            this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                            .setTitle("Update Available: v" + fVer)
+                            .setMessage(msg.toString())
+                            .setPositiveButton("Download", (d, w) -> {
+                                try {
+                                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fApk)));
+                                } catch (Throwable ignored) { }
+                            })
+                            .setNegativeButton("Later", null);
+                    if (!fApk.equals(fHtml)) {
+                        bld.setNeutralButton("Release Page", (d, w) -> {
+                            try {
+                                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fHtml)));
+                            } catch (Throwable ignored) { }
+                        });
+                    }
+                    bld.show();
+                });
+            } catch (Throwable ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }, "tka-update-check").start();
+    }
+
+    private static boolean isNewerVersion(String remote, String local) {
+        int[] r = parseSemver(remote);
+        int[] l = parseSemver(local);
+        for (int i = 0; i < 3; i++) {
+            if (r[i] != l[i]) return r[i] > l[i];
+        }
+        return false;
+    }
+
+    private static int[] parseSemver(String s) {
+        int[] out = {0, 0, 0};
+        if (s == null) return out;
+        String clean = s.trim();
+        if (clean.startsWith("v") || clean.startsWith("V")) clean = clean.substring(1);
+        int dash = clean.indexOf('-');
+        if (dash >= 0) clean = clean.substring(0, dash);
+        String[] parts = clean.split("\\.");
+        for (int i = 0; i < Math.min(3, parts.length); i++) {
+            try { out[i] = Integer.parseInt(parts[i].replaceAll("[^0-9]", "")); }
+            catch (Throwable ignored) { }
+        }
+        return out;
     }
 
     @Override protected void onDestroy() {
