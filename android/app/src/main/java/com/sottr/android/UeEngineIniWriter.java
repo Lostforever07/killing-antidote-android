@@ -155,7 +155,8 @@ final class UeEngineIniWriter {
         eng.append("r.ShadowQuality=").append(shadowQual).append('\n');
         boolean isLow = "low".equals(preset);
         int bloomQ = bloomHigh ? 3 : 0;
-        int lensFlareQ = bloomHigh ? 2 : 0;
+        // v1.0.1: Keep UE4 lens flare off (renders as blurry boxy artifacts at mobile res); Bloom stays controlled by bloomHigh
+        int lensFlareQ = 0;
         int lightShaftQ = (isLow || (isCustom && volOff && !bloomHigh)) ? 0 : 1;
         eng.append("r.BloomQuality=").append(bloomQ).append('\n');
         eng.append("r.LightShaftQuality=").append(lightShaftQ).append('\n');
@@ -284,7 +285,9 @@ final class UeEngineIniWriter {
         int sg = ("low".equals(preset) || isCustom) ? 0 : ("balanced".equals(preset) ? 1 : 2);
         int sgShadow = shadowOff ? 0 : Math.max(1, shadowLow ? 1 : (highShadows ? 2 : 1));
         int sgPost = isCustom ? (cv[10] != 0 ? 2 : 0) : sg;
-        int sgEffects = isCustom ? (cv[11] != 0 ? 2 : 0) : sg;
+        // v1.0.1: Lock sg.EffectsQuality=0 globally; >=1 corrupts character skin to cyan/green under DXVK + Android Vulkan
+        // (Custom VFX toggle still safely controls Engine.ini particle lights & emitter caps via lowShading)
+        int sgEffects = 0;
         int sgView = isCustom ? (cv[8] != 0 ? 2 : 0) : (lodLow ? 0 : sg);
         int sgFoliage = isCustom ? (cv[9] != 0 ? 2 : 0) : ("off".equals(grassMode) ? 0 : sg);
         StringBuilder gus = new StringBuilder(512);

@@ -37,6 +37,8 @@ import java.util.Map;
 final class TkaTouchView extends View implements TouchOverlay {
     static final String PREF_TKA_LAYOUT = "tka_hud_layout_v1";
     static final String PREF_TKA_OPACITY = "tka_hud_opacity_v1";
+    static final String PREF_TKA_CUSTOM_KEYS = "tka_custom_keys_v1";
+    private static final int COL_CUSTOM_KEY = Color.rgb(120, 225, 255);
 
     // XInput button bitmasks (matches PadView.java / runtime/src/xinput.c)
     private static final int DPAD_UP    = 0x0001;
@@ -81,12 +83,20 @@ final class TkaTouchView extends View implements TouchOverlay {
         float nx, ny, scale = 1.0f;
         final int padBits;
         final boolean dragLook;
+        final int customVk;
+        final boolean isCustomKey;
         Bitmap bmp;
         final RectF rect = new RectF();
         boolean pressed;
 
         Btn(String label, String badge, int badgeColor, int res,
             float nx, float ny, float nw, float nh, int padBits, boolean dragLook) {
+            this(label, badge, badgeColor, res, nx, ny, nw, nh, padBits, dragLook, 0, false);
+        }
+
+        Btn(String label, String badge, int badgeColor, int res,
+            float nx, float ny, float nw, float nh, int padBits, boolean dragLook,
+            int customVk, boolean isCustomKey) {
             this.label = label;
             this.badge = badge;
             this.badgeColor = badgeColor;
@@ -97,6 +107,8 @@ final class TkaTouchView extends View implements TouchOverlay {
             this.defNh = nh;
             this.padBits = padBits;
             this.dragLook = dragLook;
+            this.customVk = customVk;
+            this.isCustomKey = isCustomKey;
         }
     }
 
@@ -111,6 +123,7 @@ final class TkaTouchView extends View implements TouchOverlay {
     private boolean wasdW, wasdA, wasdS, wasdD; // Gameplay WASD movement state
     private boolean arrU, arrL, arrD, arrR;     // Menu keyboard Arrow keys state
     private final Map<Integer, Integer> ptrEscKey = new HashMap<>();
+    private final Map<Integer, Integer> ptrCustomKey = new HashMap<>();
 
     // Active pointer tracking
     private final Map<Integer, Btn> ptrBtn = new HashMap<>();
@@ -232,8 +245,38 @@ final class TkaTouchView extends View implements TouchOverlay {
     float getOpacity() { return hudOpacity; }
 
     void setOpacity(float op) {
-        hudOpacity = Math.max(0.20f, Math.min(1.0f, op));
+        hudOpacity = Math.max(0.05f, Math.min(1.0f, op));
         invalidate();
+    }
+
+    boolean isSelectedCustomKey() {
+        return editSelectedBtn != null && editSelectedBtn.isCustomKey;
+    }
+
+    void addCustomKey(String rawLabel, int vk) {
+        if (rawLabel == null || rawLabel.isEmpty() || vk <= 0 || vk >= 256) return;
+        String clean = rawLabel.replace("=", "").replace(";", "").replace(",", "").replace(":", "").trim();
+        if (clean.isEmpty()) return;
+        int customCount = 0;
+        for (Btn b : buttons) if (b.isCustomKey) customCount++;
+        float spawnX = 0.24f + ((customCount % 7) * 0.085f);
+        float spawnY = 0.25f + ((customCount / 7) % 3) * 0.11f;
+        Btn b = new Btn(clean, "KEY", COL_CUSTOM_KEY, 0, spawnX, spawnY, 0.082f, 0.084f, 0, false, vk, true);
+        buttons.add(b);
+        editSelectedBtn = b;
+        editSelectedStick = false;
+        relayout(getWidth(), getHeight());
+        invalidate();
+        if (onSelectionChanged != null) onSelectionChanged.run();
+    }
+
+    void removeSelectedCustomKey() {
+        if (editSelectedBtn == null || !editSelectedBtn.isCustomKey) return;
+        buttons.remove(editSelectedBtn);
+        editSelectedBtn = null;
+        relayout(getWidth(), getHeight());
+        invalidate();
+        if (onSelectionChanged != null) onSelectionChanged.run();
     }
 
     void setOnSelectionChangedListener(Runnable r) { onSelectionChanged = r; }
@@ -291,6 +334,10 @@ final class TkaTouchView extends View implements TouchOverlay {
 
     void resetCustom() {
         stickNx = 0.142f; stickNy = 0.696f; stickScale = 1.0f;
+        if (editSelectedBtn != null && editSelectedBtn.isCustomKey) editSelectedBtn = null;
+        for (int i = buttons.size() - 1; i >= 0; i--) {
+            if (buttons.get(i).isCustomKey) buttons.remove(i);
+        }
         for (Btn b : buttons) {
             b.nx = b.defNx;
             b.ny = b.defNy;
@@ -303,24 +350,53 @@ final class TkaTouchView extends View implements TouchOverlay {
 
     void saveCustom() {
         StringBuilder sb = new StringBuilder();
+        StringBuilder ck = new StringBuilder();
         sb.append(String.format(Locale.US, "STICK=%.4f,%.4f,%.3f;", stickNx, stickNy, stickScale));
         for (Btn b : buttons) {
-            sb.append(String.format(Locale.US, "%s=%.4f,%.4f,%.3f;", b.label, b.nx, b.ny, b.scale));
+            if (b.isCustomKey) {
+                ck.append(String.format(Locale.US, "%s:%X,%.4f,%.4f,%.3f;",
+                        b.label, b.customVk, b.nx, b.ny, b.scale));
+            } else {
+                sb.append(String.format(Locale.US, "%s=%.4f,%.4f,%.3f;", b.label, b.nx, b.ny, b.scale));
+            }
         }
         getContext().getSharedPreferences(Launcher.PREFS, Context.MODE_PRIVATE).edit()
                 .putString(PREF_TKA_LAYOUT, sb.toString())
+                .putString(PREF_TKA_CUSTOM_KEYS, ck.toString())
                 .putFloat(PREF_TKA_OPACITY, hudOpacity)
                 .apply();
     }
 
     static void clearSaved(SharedPreferences.Editor e) {
-        e.remove(PREF_TKA_LAYOUT).remove(PREF_TKA_OPACITY);
+        e.remove(PREF_TKA_LAYOUT).remove(PREF_TKA_CUSTOM_KEYS).remove(PREF_TKA_OPACITY);
     }
 
     private void loadCustom() {
         try {
             SharedPreferences p = getContext().getSharedPreferences(Launcher.PREFS, Context.MODE_PRIVATE);
-            hudOpacity = Math.max(0.20f, Math.min(1.0f, p.getFloat(PREF_TKA_OPACITY, 0.85f)));
+            hudOpacity = Math.max(0.05f, Math.min(1.0f, p.getFloat(PREF_TKA_OPACITY, 0.85f)));
+            for (int i = buttons.size() - 1; i >= 0; i--) {
+                if (buttons.get(i).isCustomKey) buttons.remove(i);
+            }
+            String ckRaw = p.getString(PREF_TKA_CUSTOM_KEYS, "");
+            if (ckRaw != null && !ckRaw.isEmpty()) {
+                for (String entry : ckRaw.split(";")) {
+                    int col = entry.indexOf(':');
+                    if (col <= 0) continue;
+                    String lbl = entry.substring(0, col);
+                    String[] vals = entry.substring(col + 1).split(",");
+                    if (vals.length < 4) continue;
+                    int vk = Integer.parseInt(vals[0], 16);
+                    float x = Float.parseFloat(vals[1]);
+                    float y = Float.parseFloat(vals[2]);
+                    float sc = Math.max(0.55f, Math.min(1.65f, Float.parseFloat(vals[3])));
+                    if (vk > 0 && vk < 256) {
+                        Btn cb = new Btn(lbl, "KEY", COL_CUSTOM_KEY, 0, x, y, 0.082f, 0.084f, 0, false, vk, true);
+                        cb.scale = sc;
+                        buttons.add(cb);
+                    }
+                }
+            }
             String raw = p.getString(PREF_TKA_LAYOUT, "");
             if (raw == null || raw.isEmpty()) return;
             for (String entry : raw.split(";")) {
@@ -650,6 +726,10 @@ final class TkaTouchView extends View implements TouchOverlay {
                 if (hit != null) {
                     ptrBtn.put(pid, hit);
                     publishPad();
+                    if (hit.customVk != 0) {
+                        ptrCustomKey.put(pid, hit.customVk);
+                        sendKey(hit.customVk, true);
+                    }
                     if (isMenuCursorActive() && ((hit.padBits & (START | B)) != 0)) {
                         ptrEscKey.put(pid, VK_ESCAPE);
                         sendKey(VK_ESCAPE, true);
@@ -707,6 +787,8 @@ final class TkaTouchView extends View implements TouchOverlay {
                     if (pid == stickPtr) releaseStick();
                     Integer escVk = ptrEscKey.remove(pid);
                     if (escVk != null) sendKey(escVk, false);
+                    Integer ckVk = ptrCustomKey.remove(pid);
+                    if (ckVk != null && !ptrCustomKey.containsValue(ckVk)) sendKey(ckVk, false);
                     if (ptrBtn.remove(pid) != null) publishPad();
                     boolean wasLook = ptrLook.remove(pid) != null;
                     if (wasLook && ptrLook.isEmpty()) {
@@ -743,6 +825,8 @@ final class TkaTouchView extends View implements TouchOverlay {
         setMenuArrows(false, false, false, false);
         for (Integer vk : ptrEscKey.values()) sendKey(vk, false);
         ptrEscKey.clear();
+        for (Integer vk : ptrCustomKey.values()) sendKey(vk, false);
+        ptrCustomKey.clear();
         lx = 0f;
         ly = 0f;
         ptrBtn.clear();

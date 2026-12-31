@@ -1,5 +1,6 @@
 package com.sottr.android;
 
+import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -12,6 +13,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -84,12 +86,18 @@ final class TkaControlsEditorPanel {
         sizeSeek.setMax(110); // 55% .. 165%
         final boolean[] syncing = {false};
 
+        final Button[] delKeyRef = new Button[1];
         Runnable syncSelection = () -> {
             syncing[0] = true;
             titleTv.setText("Selected: " + editor.getSelectedName());
             int pct = Math.round(editor.getSelectedScale() * 100f);
             sizeValTv.setText("Size " + pct + "%");
             sizeSeek.setProgress(Math.max(0, Math.min(110, pct - 55)));
+            if (delKeyRef[0] != null) {
+                boolean isCk = editor.isSelectedCustomKey();
+                delKeyRef[0].setEnabled(isCk);
+                delKeyRef[0].setAlpha(isCk ? 1.0f : 0.38f);
+            }
             syncing[0] = false;
         };
         syncSelection.run();
@@ -107,19 +115,19 @@ final class TkaControlsEditorPanel {
         });
         body.addView(sliderRow(ctx, sizeValTv, sizeSeek, dens));
 
-        // Opacity row
+        // Opacity row (5% .. 100%)
         final TextView opValTv = new TextView(ctx);
         opValTv.setTextColor(Color.rgb(210, 214, 222));
         opValTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         int initOp = Math.round(editor.getOpacity() * 100f);
-        opValTv.setText("Alpha " + initOp + "%");
+        opValTv.setText("Opacity " + initOp + "%");
         final SeekBar opSeek = new SeekBar(ctx);
-        opSeek.setMax(80); // 20% .. 100%
-        opSeek.setProgress(Math.max(0, Math.min(80, initOp - 20)));
+        opSeek.setMax(95); // 5% .. 100%
+        opSeek.setProgress(Math.max(0, Math.min(95, initOp - 5)));
         opSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar sb, int v, boolean fromUser) {
-                int pct = 20 + v;
-                opValTv.setText("Alpha " + pct + "%");
+                int pct = 5 + v;
+                opValTv.setText("Opacity " + pct + "%");
                 editor.setOpacity(pct / 100f);
             }
             @Override public void onStartTrackingTouch(SeekBar sb) {}
@@ -158,6 +166,28 @@ final class TkaControlsEditorPanel {
         }
         body.addView(nudgeRow, nrLp);
 
+        // Custom PC Key buttons row: + Add Key | Remove Key
+        LinearLayout keyRow = new LinearLayout(ctx);
+        keyRow.setOrientation(LinearLayout.HORIZONTAL);
+        keyRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams krLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        krLp.topMargin = Math.round(7 * dens);
+
+        Button addKeyBtn = actionBtn(ctx, "+ Add Key", false, dens);
+        addKeyBtn.setOnClickListener(v -> showKeyPickerDialog(ctx, editor, dens));
+        Button delKeyBtn = actionBtn(ctx, "Remove Key", false, dens);
+        delKeyBtn.setOnClickListener(v -> editor.removeSelectedCustomKey());
+        delKeyRef[0] = delKeyBtn;
+        syncSelection.run();
+
+        LinearLayout.LayoutParams klp1 = new LinearLayout.LayoutParams(0, Math.round(32 * dens), 1.15f);
+        LinearLayout.LayoutParams klp2 = new LinearLayout.LayoutParams(0, Math.round(32 * dens), 1f);
+        klp2.leftMargin = Math.round(6 * dens);
+        keyRow.addView(addKeyBtn, klp1);
+        keyRow.addView(delKeyBtn, klp2);
+        body.addView(keyRow, krLp);
+
         // Action buttons row: Reset | Cancel | Save
         LinearLayout actRow = new LinearLayout(ctx);
         actRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -169,7 +199,7 @@ final class TkaControlsEditorPanel {
         Button resetBtn = actionBtn(ctx, "Reset", false, dens);
         resetBtn.setOnClickListener(v -> {
             editor.resetCustom();
-            opSeek.setProgress(65);
+            opSeek.setProgress(80);
             syncSelection.run();
         });
         Button cancelBtn = actionBtn(ctx, "Cancel", false, dens);
@@ -244,7 +274,7 @@ final class TkaControlsEditorPanel {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(Math.round(78 * dens), ViewGroup.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(Math.round(88 * dens), ViewGroup.LayoutParams.WRAP_CONTENT);
         row.addView(label, llp);
         row.addView(seek, new LinearLayout.LayoutParams(0, Math.round(30 * dens), 1f));
         return row;
@@ -267,6 +297,83 @@ final class TkaControlsEditorPanel {
                 primary ? Color.argb(200, 255, 110, 112) : Color.argb(90, 255, 255, 255),
                 8 * dens, dens));
         return b;
+    }
+
+    private static void showKeyPickerDialog(Context ctx, final TkaTouchView editor, float dens) {
+        final String[][] rowLabels = {
+                {"F1", "F2", "F3", "F4", "F5", "F6"},
+                {"F7", "F8", "F9", "F10", "F11", "F12"},
+                {"INS", "HOME", "END", "DEL", "PGUP", "PGDN"},
+                {"~", "TAB", "ESC", "ENTER", "SPACE", "BKSP"},
+                {"SHIFT", "CTRL", "ALT", "CAPS", "UP", "DOWN"},
+                {"LEFT", "RIGHT", "-", "=", "[", "]"},
+                {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"},
+                {"Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"},
+                {"A", "S", "D", "F", "G", "H", "J", "K", "L"},
+                {"Z", "X", "C", "V", "B", "N", "M"}
+        };
+        final int[][] rowVks = {
+                {0x70, 0x71, 0x72, 0x73, 0x74, 0x75},
+                {0x76, 0x77, 0x78, 0x79, 0x7A, 0x7B},
+                {0x2D, 0x24, 0x23, 0x2E, 0x21, 0x22},
+                {0xC0, 0x09, 0x1B, 0x0D, 0x20, 0x08},
+                {0x10, 0x11, 0x12, 0x14, 0x26, 0x28},
+                {0x25, 0x27, 0xBD, 0xBB, 0xDB, 0xDD},
+                {'1', '2', '3', '4', '5', '6', '7', '8', '9', '0'},
+                {'Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'},
+                {'A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'},
+                {'Z', 'X', 'C', 'V', 'B', 'N', 'M'}
+        };
+
+        LinearLayout root = new LinearLayout(ctx);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int pad = Math.round(10 * dens);
+        root.setPadding(pad, pad, pad, pad);
+        root.setBackgroundColor(Color.rgb(18, 20, 26));
+
+        TextView hint = new TextView(ctx);
+        hint.setText("Tap a PC key to add a touch button (drag & resize after adding):");
+        hint.setTextColor(Color.rgb(190, 196, 208));
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        hint.setPadding(0, 0, 0, Math.round(8 * dens));
+        root.addView(hint);
+
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+        int gap = Math.round(4 * dens);
+        for (int r = 0; r < rowLabels.length; r++) {
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = Math.round(5 * dens);
+            for (int c = 0; c < rowLabels[r].length; c++) {
+                final String lbl = rowLabels[r][c];
+                final int vk = rowVks[r][c];
+                Button kb = actionBtn(ctx, lbl, r < 2, dens);
+                kb.setTextSize(TypedValue.COMPLEX_UNIT_SP, rowLabels[r].length >= 9 ? 10 : 11);
+                kb.setPadding(Math.round(2 * dens), 0, Math.round(2 * dens), 0);
+                kb.setOnClickListener(v -> {
+                    editor.addCustomKey(lbl, vk);
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                });
+                LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
+                        0, Math.round(34 * dens), 1f);
+                if (c > 0) klp.leftMargin = gap;
+                row.addView(kb, klp);
+            }
+            root.addView(row, rlp);
+        }
+
+        ScrollView sv = new ScrollView(ctx);
+        sv.addView(root);
+
+        AlertDialog dlg = new AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Add PC Keyboard Button")
+                .setView(sv)
+                .setNegativeButton("Cancel", null)
+                .create();
+        dlgRef[0] = dlg;
+        dlg.show();
     }
 
     private static GradientDrawable pillBg(int fill, int stroke, float rad, float dens) {
