@@ -134,6 +134,10 @@ final class TkaTouchView extends View implements TouchOverlay {
     private boolean twoFingerScroll;
     private float scrollLastY;
     private float scrollAccum;
+    private int oneFingerScrollPtr = -1;
+    private float oneScrollLastY;
+    private float oneScrollAccum;
+    private final Map<Integer, float[]> ptrMenuDrag = new HashMap<>();
 
     // Editor state
     private boolean editMode;
@@ -731,8 +735,9 @@ final class TkaTouchView extends View implements TouchOverlay {
                     }
                     ptrTap.clear();
                     ptrTapTime.clear();
-        twoFingerScroll = false;
-        scrollAccum = 0f;
+                    ptrMenuDrag.clear();
+                    oneFingerScrollPtr = -1;
+                    oneScrollAccum = 0f;
                     twoFingerScroll = true;
                     scrollLastY = (ev.getY(0) + ev.getY(1)) * 0.5f;
                     scrollAccum = 0f;
@@ -758,6 +763,9 @@ final class TkaTouchView extends View implements TouchOverlay {
                     if (isMenuCursorActive() && ((hit.padBits & (START | B)) != 0)) {
                         ptrEscKey.put(pid, VK_ESCAPE);
                         sendKey(VK_ESCAPE, true);
+                    }
+                    if (isMenuCursorActive() && hit.customVk == 0 && (hit.padBits & (START | BACK | B)) == 0) {
+                        ptrMenuDrag.put(pid, new float[]{x, y});
                     }
                     if (hit.dragLook) {
                         refreshCameraSens();
@@ -797,7 +805,53 @@ final class TkaTouchView extends View implements TouchOverlay {
                 for (int i = 0; i < count; i++) {
                     int id = ev.getPointerId(i);
                     float x = ev.getX(i), y = ev.getY(i);
+                    if (id == oneFingerScrollPtr) {
+                        if (w > 0 && h > 0) {
+                            float dy = y - oneScrollLastY;
+                            oneScrollLastY = y;
+                            oneScrollAccum += dy;
+                            float stepPx = Math.max(16f, h * 0.020f);
+                            float nx = Math.max(0f, Math.min(1f, x / (float) w));
+                            float ny = Math.max(0f, Math.min(1f, y / (float) h));
+                            while (Math.abs(oneScrollAccum) >= stepPx) {
+                                int dir = oneScrollAccum > 0f ? 1 : -1;
+                                oneScrollAccum -= dir * stepPx;
+                                try { SottrActivity.nativeMouseWheel(nx, ny, dir * 120); } catch (Throwable ignored) { }
+                            }
+                        }
+                        continue;
+                    }
                     float[] tap = ptrTap.get(id);
+                    float[] mdrag = ptrMenuDrag.get(id);
+                    if (oneFingerScrollPtr < 0 && count == 1 && isMenuCursorActive() && (tap != null || mdrag != null)) {
+                        float sx = tap != null ? tap[0] : mdrag[0];
+                        float sy = tap != null ? tap[1] : mdrag[1];
+                        float adx = Math.abs(x - sx);
+                        float ady = Math.abs(y - sy);
+                        if (ady > tapSlop && ady >= adx) {
+                            oneFingerScrollPtr = id;
+                            oneScrollLastY = y;
+                            oneScrollAccum = y - sy;
+                            if (tap != null) tap[2] = 1f;
+                            ptrMenuDrag.remove(id);
+                            if (ptrBtn.remove(id) != null) publishPad();
+                            if (ptrLook.remove(id) != null && ptrLook.isEmpty()) {
+                                try { SottrActivity.nativeLook(0f, 0f); } catch (Throwable ignored) { }
+                            }
+                            if (w > 0 && h > 0) {
+                                float stepPx = Math.max(16f, h * 0.020f);
+                                float nx = Math.max(0f, Math.min(1f, x / (float) w));
+                                float ny = Math.max(0f, Math.min(1f, y / (float) h));
+                                while (Math.abs(oneScrollAccum) >= stepPx) {
+                                    int dir = oneScrollAccum > 0f ? 1 : -1;
+                                    oneScrollAccum -= dir * stepPx;
+                                    try { SottrActivity.nativeMouseWheel(nx, ny, dir * 120); } catch (Throwable ignored) { }
+                                }
+                            }
+                            needDraw = true;
+                            continue;
+                        }
+                    }
                     if (tap != null && tap[2] == 0f) {
                         if (Math.hypot(x - tap[0], y - tap[1]) > tapSlop) {
                             tap[2] = 1f;
@@ -838,6 +892,16 @@ final class TkaTouchView extends View implements TouchOverlay {
                 if (action == MotionEvent.ACTION_CANCEL) {
                     clearInput("cancel");
                 } else {
+                    ptrMenuDrag.remove(pid);
+                    if (pid == oneFingerScrollPtr) {
+                        oneFingerScrollPtr = -1;
+                        oneScrollAccum = 0f;
+                        ptrTap.remove(pid);
+                        ptrTapTime.remove(pid);
+                        ptrLook.remove(pid);
+                        invalidate();
+                        return true;
+                    }
                     if (pid == stickPtr) releaseStick();
                     Integer escVk = ptrEscKey.remove(pid);
                     if (escVk != null) sendKey(escVk, false);
@@ -887,6 +951,11 @@ final class TkaTouchView extends View implements TouchOverlay {
         ptrLook.clear();
         ptrTap.clear();
         ptrTapTime.clear();
+        twoFingerScroll = false;
+        scrollAccum = 0f;
+        oneFingerScrollPtr = -1;
+        oneScrollAccum = 0f;
+        ptrMenuDrag.clear();
         try { SottrActivity.nativeLook(0f, 0f); } catch (Throwable ignored) { }
         publishPad();
         invalidate();
