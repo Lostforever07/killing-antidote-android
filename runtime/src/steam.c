@@ -216,14 +216,14 @@ static int steam_fake(void)
     return !(m && !strcmp(m, "off"));
 }
 
-static void SteamAPI_RestartAppIfNecessary_(CPU *c) { w64_log_error("[steam] SteamAPI_RestartAppIfNecessary(%u) -> 0", AU(0)); RET(0); }
+static void SteamAPI_RestartAppIfNecessary_(CPU *c) { w64_log_error("[tka-steam] SteamAPI_RestartAppIfNecessary(%u) -> 0", AU(0)); RET(0); }
 static void SteamInternal_SteamAPI_Init_(CPU *c)
 {
-    w64_log_error("[steam] SteamInternal_SteamAPI_Init -> %s", steam_fake() ? "ok (fake)" : "no client");
+    w64_log_error("[tka-steam] SteamInternal_SteamAPI_Init -> %s", steam_fake() ? "ok (fake)" : "no client");
     RET(steam_fake() ? 0 : 2);
 }
 static void SteamAPI_GetHSteamUser_(CPU *c) { RET(1); }
-static void SteamAPI_Shutdown_(CPU *c) { w64_log_error("[steam] SteamAPI_Shutdown"); RETV(); }
+static void SteamAPI_Shutdown_(CPU *c) { w64_log_error("[tka-steam] SteamAPI_Shutdown"); RETV(); }
 
 /* ---- CCallback registry + event queue, dispatched from RunCallbacks ----
  * CCallbackBase layout (steam_api.h): vptr, uint8 m_nCallbackFlags (+8),
@@ -260,6 +260,7 @@ static void SteamAPI_RegisterCallback_(CPU *c)
     uint64_t cb = A(0);
     int32_t icb = AI(1);
     if (!cb) RETV();
+    w64_log_error("[tka-steam] RegisterCallback icb=%d cb=%#llx", icb, (unsigned long long)cb);
     /* The flat API also stamps the object, like steam_api.h's inline does. */
     wr32(cb + 12, (uint32_t)icb);
     wr8(cb + 8, (uint8_t)(rd8(cb + 8) | 0x01)); /* k_ECallbackFlagsRegistered */
@@ -411,6 +412,7 @@ static int apicall_fill_result(uint64_t id, void *out, uint32_t cap)
 static void SteamAPI_RegisterCallResult_(CPU *c)
 {
     uint64_t cb = A(0), id = A(1);
+    w64_log_error("[tka-steam] RegisterCallResult id=%llu cb=%#llx", (unsigned long long)id, (unsigned long long)cb);
     if (!cb || !id) RETV();
     pthread_mutex_lock(&g_call_mu);
     for (int i = 0; i < MAX_STEAM_CALLS; i++) {
@@ -480,6 +482,7 @@ static void SteamInternal_ContextInit_(CPU *c)
 {
     uint64_t d = A(0);
     if (rd64(d + 8) != 1) {
+        w64_log_error("[tka-steam] ContextInit d=%#llx fn=%#llx", (unsigned long long)d, (unsigned long long)rd64(d));
         wr64(d + 8, 1);
         w64_call(c, rd64(d), 1, d + 16);
     }
@@ -790,7 +793,7 @@ static void method(CPU *c)
         const char *mdir = getenv("W64_MODSDIR");
         int has_mods = (mdir && *mdir) ? 1 : 0;
         const uint64_t local_id = 9990001ULL;
-        if (!dup) w64_log_error("[steam] ISteamUGC015 slot #%d (mdir=%s)", k, mdir ? mdir : "<null>");
+        if (!dup) w64_log_error("[tka-steam] ISteamUGC015 slot #%d (mdir=%s)", k, mdir ? mdir : "<null>");
         if (k == 0 || k == 1 || k == 2 || k == 3) {
             /* CreateQueryUserUGCRequest / CreateQueryAllUGCRequest / CreateQueryUGCDetailsRequest */
             r = 1ULL;
@@ -798,7 +801,7 @@ static void method(CPU *c)
             /* SendQueryUGCRequest(UGCQueryHandle_t handle) -> SteamAPICall_t */
             uint32_t qh = (uint32_t)(A(1) ? A(1) : 1ULL);
             r = apicall_add(3, 1 /* k_EResultOK */, qh, (uint32_t)has_mods, NULL);
-            w64_log_error("[steam] ISteamUGC015 SendQueryUGCRequest(%u) -> call=%llu nres=%d",
+            w64_log_error("[tka-steam] ISteamUGC015 SendQueryUGCRequest(%u) -> call=%llu nres=%d",
                           qh, (unsigned long long)r, has_mods);
         } else if (k == 5) {
             /* GetQueryUGCResult(handle, index, SteamUGCDetails_t *pDetails) */
@@ -818,7 +821,7 @@ static void method(CPU *c)
         } else if (k == 65) {
             /* GetNumSubscribedItems */
             r = (uint64_t)has_mods;
-            w64_log_error("[steam] ISteamUGC015 GetNumSubscribedItems -> %d", has_mods);
+            w64_log_error("[tka-steam] ISteamUGC015 GetNumSubscribedItems -> %d", has_mods);
         } else if (k == 66) {
             /* GetSubscribedItems(PublishedFileId_t *pvec, uint32 cMaxEntries) */
             if (has_mods && A(1) && AU(2) >= 1) {
@@ -835,7 +838,7 @@ static void method(CPU *c)
                 snprintf((char *)AP(3), (size_t)AU(4), "C:\\Game\\TheKillingAntidote\\Content\\Paks\\~mods");
                 if (A(5)) wr32(A(5), (uint32_t)time(NULL));
                 r = 1;
-                w64_log_error("[steam] ISteamUGC015 GetItemInstallInfo(%llu) -> ~mods",
+                w64_log_error("[tka-steam] ISteamUGC015 GetItemInstallInfo(%llu) -> ~mods",
                               (unsigned long long)A(1));
             }
         }
@@ -860,17 +863,17 @@ static void make_iface(CPU *c, const char *ver)
     f->self_vptr = (uint64_t)(uintptr_t)f->vtbl;
     if (g_nif < 64) g_if[g_nif++] = f;
     pthread_mutex_unlock(&g_mu);
-    w64_log_error("[steam] interface %s -> fake", ver);
+    w64_log_error("[tka-steam] interface %s -> fake", ver);
     RET((uintptr_t)&f->self_vptr);
 }
 
-static void SteamAPI_InitSafe_(CPU *c) { w64_remote_storage_prewarm("steam-init"); w64_log_error("[steam] SteamAPI_InitSafe -> %d", steam_fake()); RET(steam_fake() ? 1 : 0); }
-static void SteamAPI_Init_(CPU *c) { w64_remote_storage_prewarm("steam-init"); w64_log_error("[steam] SteamAPI_Init -> %d", steam_fake()); RET(steam_fake() ? 1 : 0); }
+static void SteamAPI_InitSafe_(CPU *c) { w64_remote_storage_prewarm("steam-init"); w64_log_error("[tka-steam] SteamAPI_InitSafe -> %d", steam_fake()); RET(steam_fake() ? 1 : 0); }
+static void SteamAPI_Init_(CPU *c) { w64_remote_storage_prewarm("steam-init"); w64_log_error("[tka-steam] SteamAPI_Init -> %d", steam_fake()); RET(steam_fake() ? 1 : 0); }
 static void SteamAPI_InitFlat_(CPU *c)
 {
     /* SteamAPI_InitFlat(SteamErrMsg *pOutErrMsg) -> ESteamAPIInitResult (0 = OK, 2 = NoSteamClient) */
     if (A(0)) wr8(A(0), 0);
-    w64_log_error("[steam] SteamAPI_InitFlat -> %s", steam_fake() ? "ok (fake)" : "no client");
+    w64_log_error("[tka-steam] SteamAPI_InitFlat -> %s", steam_fake() ? "ok (fake)" : "no client");
     RET(steam_fake() ? 0 : 2);
 }
 static void SteamAPI_IsSteamRunning_(CPU *c) { RET(steam_fake() ? 1 : 0); }
