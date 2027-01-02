@@ -464,25 +464,28 @@ final class TkaTouchView extends View implements TouchOverlay {
     }
 
     @Override protected void onDraw(Canvas canvas) {
-        if (hiddenForGamepad && !editMode) return;
+        boolean customOnly = hiddenForGamepad && !editMode;
         float op = hudOpacity;
         int alpha = Math.round(255 * op);
         bmpPaint.setAlpha(alpha);
 
-        // Original sleek silver-glass joystick sprite
-        if (stickBmp != null) {
-            canvas.drawBitmap(stickBmp, null, stickRect, bmpPaint);
-        }
-        if (stickPtr >= 0) {
-            knobPaint.setAlpha(155);
-            canvas.drawCircle(thumbX, thumbY, stickR * 0.34f, knobPaint);
-        }
-        if (editMode && editSelectedStick) {
-            canvas.drawOval(stickRect, selectPaint);
+        // Original sleek silver-glass joystick sprite (hidden when hardware gamepad is active)
+        if (!customOnly) {
+            if (stickBmp != null) {
+                canvas.drawBitmap(stickBmp, null, stickRect, bmpPaint);
+            }
+            if (stickPtr >= 0) {
+                knobPaint.setAlpha(155);
+                canvas.drawCircle(thumbX, thumbY, stickR * 0.34f, knobPaint);
+            }
+            if (editMode && editSelectedStick) {
+                canvas.drawOval(stickRect, selectPaint);
+            }
         }
 
-        // Draw all buttons (original PNG sprites or matching silver-glass pills) + Xbox badges
+        // Draw buttons (when hardware gamepad is active, draw only user-added custom PC keys)
         for (Btn b : buttons) {
+            if (customOnly && !b.isCustomKey) continue;
             if (b.bmp != null) {
                 bmpPaint.setAlpha(b.pressed ? 255 : alpha);
                 canvas.drawBitmap(b.bmp, null, b.rect, bmpPaint);
@@ -542,6 +545,19 @@ final class TkaTouchView extends View implements TouchOverlay {
     private Btn hitTest(float x, float y) {
         for (int i = buttons.size() - 1; i >= 0; i--) {
             Btn b = buttons.get(i);
+            float pad = Math.min(b.rect.width(), b.rect.height()) * 0.08f;
+            if (x >= b.rect.left - pad && x <= b.rect.right + pad
+                    && y >= b.rect.top - pad && y <= b.rect.bottom + pad) {
+                return b;
+            }
+        }
+        return null;
+    }
+
+    private Btn hitTestCustomKey(float x, float y) {
+        for (int i = buttons.size() - 1; i >= 0; i--) {
+            Btn b = buttons.get(i);
+            if (!b.isCustomKey) continue;
             float pad = Math.min(b.rect.width(), b.rect.height()) * 0.08f;
             if (x >= b.rect.left - pad && x <= b.rect.right + pad
                     && y >= b.rect.top - pad && y <= b.rect.bottom + pad) {
@@ -713,7 +729,33 @@ final class TkaTouchView extends View implements TouchOverlay {
         if (editMode) return handleEditTouch(ev);
         if (hiddenForGamepad && !isMenuCursorActive()) {
             if (twoFingerScroll || oneFingerScrollPtr >= 0) clearInput("gameplay");
-            return false;
+            int act = ev.getActionMasked();
+            int ai = ev.getActionIndex();
+            int apid = ev.getPointerId(ai);
+            if (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_POINTER_DOWN) {
+                Btn ck = hitTestCustomKey(ev.getX(ai), ev.getY(ai));
+                if (ck == null) return !ptrCustomKey.isEmpty();
+                ptrBtn.put(apid, ck);
+                ck.pressed = true;
+                if (ck.customVk != 0) {
+                    ptrCustomKey.put(apid, ck.customVk);
+                    sendKey(ck.customVk, true);
+                }
+                invalidate();
+                return true;
+            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_POINTER_UP || act == MotionEvent.ACTION_CANCEL) {
+                if (act == MotionEvent.ACTION_CANCEL) {
+                    if (!ptrCustomKey.isEmpty()) clearInput("cancel");
+                    return false;
+                }
+                Integer ckVk = ptrCustomKey.remove(apid);
+                Btn b = ptrBtn.remove(apid);
+                if (b != null) b.pressed = false;
+                if (ckVk != null && !ptrCustomKey.containsValue(ckVk)) sendKey(ckVk, false);
+                if (ckVk != null || b != null) { invalidate(); return true; }
+                return false;
+            }
+            return !ptrCustomKey.isEmpty();
         }
         int action = ev.getActionMasked();
         int idx = ev.getActionIndex();
@@ -750,6 +792,17 @@ final class TkaTouchView extends View implements TouchOverlay {
                 if (twoFingerScroll) return true;
                 float x = ev.getX(idx), y = ev.getY(idx);
                 if (hiddenForGamepad) {
+                    Btn ck = hitTestCustomKey(x, y);
+                    if (ck != null) {
+                        ptrBtn.put(pid, ck);
+                        ck.pressed = true;
+                        if (ck.customVk != 0) {
+                            ptrCustomKey.put(pid, ck.customVk);
+                            sendKey(ck.customVk, true);
+                        }
+                        invalidate();
+                        return true;
+                    }
                     ptrTap.put(pid, new float[]{x, y, 0f});
                     ptrTapTime.put(pid, now);
                     return true;
