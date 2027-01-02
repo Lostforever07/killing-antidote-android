@@ -216,14 +216,14 @@ static int steam_fake(void)
     return !(m && !strcmp(m, "off"));
 }
 
-static void SteamAPI_RestartAppIfNecessary_(CPU *c) { RET(0); }
+static void SteamAPI_RestartAppIfNecessary_(CPU *c) { w64_log_error("[steam] SteamAPI_RestartAppIfNecessary(%u) -> 0", AU(0)); RET(0); }
 static void SteamInternal_SteamAPI_Init_(CPU *c)
 {
     w64_log_error("[steam] SteamInternal_SteamAPI_Init -> %s", steam_fake() ? "ok (fake)" : "no client");
     RET(steam_fake() ? 0 : 2);
 }
 static void SteamAPI_GetHSteamUser_(CPU *c) { RET(1); }
-static void SteamAPI_Shutdown_(CPU *c) { RETV(); }
+static void SteamAPI_Shutdown_(CPU *c) { w64_log_error("[steam] SteamAPI_Shutdown"); RETV(); }
 
 /* ---- CCallback registry + event queue, dispatched from RunCallbacks ----
  * CCallbackBase layout (steam_api.h): vptr, uint8 m_nCallbackFlags (+8),
@@ -940,6 +940,7 @@ static const w64_export_t steam_exports[] = {
     { "steam_api64.dll", "SteamGameServer_InitSafe", SteamAPI_Ret0_ },
     { "steam_api64.dll", "SteamGameServer_Shutdown", SteamGameServer_Shutdown_ },
     { "steam_api64.dll", "SteamGameServer_GetSteamID", SteamGameServer_GetSteamID_ },
+    { "steam_api64.dll", "SteamInternal_GameServer_Init", SteamInternal_GameServer_Init_V2_ },
     { "steam_api64.dll", "SteamInternal_GameServer_Init_V2", SteamInternal_GameServer_Init_V2_ },
     { 0 }
 };

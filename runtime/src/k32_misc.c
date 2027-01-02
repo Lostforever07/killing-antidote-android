@@ -222,6 +222,7 @@ static void GetProcAddress_(CPU *c)
     if (!r && dll && (!strcmp(dll, "kernelbase.dll") || !strcmp(dll, "ntdll.dll") || !strcmp(dll, "advapi32.dll"))) r = w64_hostfn_named("KERNEL32.dll", name);
     if (!r && dll && (!strcmp(dll, "kernel32.dll") || !strcmp(dll, "kernelbase.dll") || !strcmp(dll, "cryptbase.dll"))) r = w64_hostfn_named("ADVAPI32.dll", name);
     if (!r && dll && (!strcmp(dll, "kernel32.dll") || !strcmp(dll, "kernelbase.dll"))) r = w64_hostfn_named("ntdll.dll", name);
+    if (dll && !strcmp(dll, "steam_api64.dll")) w64_log_error("[mod] GetProcAddress(steam_api64.dll, %s) -> %s", name, r ? "ok" : "NULL");
     if (w64_trace || !r) w64_log("[mod] GetProcAddress(%s, %s) -> %s", dll ? dll : "?", name, r ? "ok" : "NULL");
     if (!r) w64_set_last_error(127);
     RET(r);
