@@ -473,10 +473,11 @@ static void SteamAPI_RunCallbacks_(CPU *c)
     RETV();
 }
 static void SteamGameServer_RunCallbacks_(CPU *c) { RETV(); }
-static void SteamGameServer_GetHSteamUser_(CPU *c) { RET(0); }
-static void SteamGameServer_Shutdown_(CPU *c) { RETV(); }
-static void SteamGameServer_GetSteamID_(CPU *c) { RET(0); }
-static void SteamInternal_GameServer_Init_V2_(CPU *c) { RET(2); }
+static void SteamGameServer_GetHSteamUser_(CPU *c) { RET(steam_fake() ? 1 : 0); }
+static void SteamGameServer_Shutdown_(CPU *c) { w64_log_error("[tka-steam] SteamGameServer_Shutdown"); RETV(); }
+static void SteamGameServer_GetSteamID_(CPU *c) { RET(steam_fake() ? 76561197960267366ull : 0); }
+static void SteamInternal_GameServer_Init_(CPU *c) { w64_log_error("[tka-steam] SteamInternal_GameServer_Init -> %d", steam_fake()); RET(steam_fake() ? 1 : 0); }
+static void SteamInternal_GameServer_Init_V2_(CPU *c) { RET(steam_fake() ? 0 : 2); }
 
 static void SteamInternal_ContextInit_(CPU *c)
 {
@@ -892,7 +893,7 @@ static void SteamUser_(CPU *c) { make_iface(c, "SteamUser019"); }
 static void SteamUtils_(CPU *c) { make_iface(c, "SteamUtils009"); }
 static void SteamInternal_CreateInterface_(CPU *c) { make_iface(c, A(0) ? AS(0) : "SteamClient021"); }
 static void SteamInternal_FindOrCreateUserInterface_(CPU *c) { make_iface(c, A(1) ? AS(1) : "?"); }
-static void SteamInternal_FindOrCreateGameServerInterface_(CPU *c) { RET(0); }
+static void SteamInternal_FindOrCreateGameServerInterface_(CPU *c) { make_iface(c, A(1) ? AS(1) : "SteamGameServer013"); }
 
 static const w64_export_t steam_exports[] = {
     { "steam_api64.dll", "SteamAPI_RestartAppIfNecessary", SteamAPI_RestartAppIfNecessary_ },
@@ -938,12 +939,12 @@ static const w64_export_t steam_exports[] = {
     { "steam_api64.dll", "SteamInternal_FindOrCreateGameServerInterface", SteamInternal_FindOrCreateGameServerInterface_ },
     { "steam_api64.dll", "SteamGameServer_RunCallbacks", SteamGameServer_RunCallbacks_ },
     { "steam_api64.dll", "SteamGameServer_GetHSteamUser", SteamGameServer_GetHSteamUser_ },
-    { "steam_api64.dll", "SteamGameServer_GetHSteamPipe", SteamAPI_Ret0_ },
+    { "steam_api64.dll", "SteamGameServer_GetHSteamPipe", SteamAPI_GetHSteamPipe_ },
     { "steam_api64.dll", "SteamGameServer_BSecure", SteamAPI_Ret0_ },
     { "steam_api64.dll", "SteamGameServer_InitSafe", SteamAPI_Ret0_ },
     { "steam_api64.dll", "SteamGameServer_Shutdown", SteamGameServer_Shutdown_ },
     { "steam_api64.dll", "SteamGameServer_GetSteamID", SteamGameServer_GetSteamID_ },
-    { "steam_api64.dll", "SteamInternal_GameServer_Init", SteamInternal_GameServer_Init_V2_ },
+    { "steam_api64.dll", "SteamInternal_GameServer_Init", SteamInternal_GameServer_Init_ },
     { "steam_api64.dll", "SteamInternal_GameServer_Init_V2", SteamInternal_GameServer_Init_V2_ },
     { 0 }
 };

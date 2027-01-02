@@ -3160,7 +3160,6 @@ static const w64_export_t ue5_compat_exports[] = {
     { "OPENGL32.dll", "wglGetCurrentContext", u_ret0_ },
     { "OPENGL32.dll", "wglGetCurrentDC", u_ret0_ },
     { "OPENGL32.dll", "wglDeleteContext", u_ret1_ },
-    { "steam_api64.dll", "SteamInternal_GameServer_Init", u_ret0_ },
     { "d3d9.dll", "D3DPERF_BeginEvent", u_ret0_ },
     { "d3d9.dll", "D3DPERF_EndEvent", u_ret0_ },
     { "dbghelp.dll", "ImageNtHeader", dbghelp_ImageNtHeader_ },
