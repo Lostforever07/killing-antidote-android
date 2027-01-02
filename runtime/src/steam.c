@@ -547,6 +547,10 @@ static void method(CPU *c)
             make_iface(c, (ver && *ver) ? ver : "SteamGeneric");
             return;
         }
+    } else if (!strncmp(ifn, "SteamGameServer", 15) && strncmp(ifn, "SteamGameServerStats", 20)) {
+        if (k == 0 || k == 8) r = 1;           /* InitGameServer / BLoggedOn */
+        else if (k == 10 || k == 39) sret = 1; /* GetSteamID / CreateUnauthenticatedUserConnection */
+        else if (k == 33 && c->rdx) { memset((void *)(uintptr_t)c->rdx, 0, 20); r = c->rdx; } /* GetPublicIP sret */
     } else if (!strncmp(ifn, "SteamUser", 9)) {
         if (k == 0 || k == 1) r = 1;
         else if (k == 2) sret = 1;
