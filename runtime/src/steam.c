@@ -322,8 +322,12 @@ static void steam_dispatch_callbacks(CPU *c)
             uint64_t vt = rd64(targets[i]);
             uint64_t run_fn = vt ? rd64(vt + 8) : 0; /* vtable[1] = Run(pvParam) */
             if (run_fn) {
-                w64_log("[steam] firing callback iCallback=%d cb=%#llx fn=%#llx",
-                        icb, (unsigned long long)targets[i], (unsigned long long)run_fn);
+                if (icb == 1101)
+                    w64_log_error("[tka-steam] firing callback icb=1101 cb=%#llx fn=%#llx",
+                                  (unsigned long long)targets[i], (unsigned long long)run_fn);
+                else
+                    w64_log("[steam] firing callback iCallback=%d cb=%#llx fn=%#llx",
+                            icb, (unsigned long long)targets[i], (unsigned long long)run_fn);
                 w64_call(c, run_fn, 2, targets[i], (uint64_t)(uintptr_t)payload);
             }
         }
@@ -791,6 +795,21 @@ static void method(CPU *c)
         } else if (k == 21 || k == 22) { /* IsCloudEnabledForAccount / IsCloudEnabledForApp */
             r = 1;
         }
+    } else if (!strncmp(ifn, "STEAMUSERSTATS_INTERFACE_VERSION", 32) || !strncmp(ifn, "SteamUserStats", 14)) {
+        if (k == 0) { /* RequestCurrentStats() -> bool + UserStatsReceived_t (icb=1101) */
+            uint8_t ev[24];
+            memset(ev, 0, sizeof ev);
+            uint64_t gid = 2254890ULL;
+            uint32_t res = 1u; /* k_EResultOK */
+            memcpy(ev + 0, &gid, 8);
+            memcpy(ev + 8, &res, 4);
+            memcpy(ev + 12, &steamid, 8); /* CSteamID is pack(1), offset 12 on Win64 */
+            steam_queue_event(1101, ev, 24);
+            r = 1;
+            w64_log_error("[tka-steam] ISteamUserStats012 RequestCurrentStats -> 1 (queued icb=1101)");
+        } else if (k == 10) { /* StoreStats() */
+            r = 1;
+        }
     } else if (!strncmp(ifn, "STEAMUGC_INTERFACE_VERSION", 26) || !strncmp(ifn, "SteamUGC", 8)) {
         /* ISteamUGC015 (Steamworks SDK 1.51 / UE 4.27): expose W64_MODSDIR (~mods) as a
          * subscribed installed Workshop item so TKA LoadWorkshopItems -> MountPaksFromPaths
@@ -811,6 +830,7 @@ static void method(CPU *c)
         } else if (k == 5) {
             /* GetQueryUGCResult(handle, index, SteamUGCDetails_t *pDetails) */
             if (has_mods && AU(2) == 0 && A(3)) {
+                memset(AP(3), 0, 256);
                 wr64(A(3) + 0, local_id);  /* m_nPublishedFileId */
                 wr32(A(3) + 8, 1);         /* m_eResult = k_EResultOK */
                 wr32(A(3) + 12, 0);        /* m_eFileType = k_EWorkshopFileTypeCommunity */
@@ -820,6 +840,10 @@ static void method(CPU *c)
                 wr8(A(3) + 153, 0);        /* m_rgchDescription[0] */
                 r = 1;
             }
+        } else if (k == 9) {
+            /* GetQueryUGCPreviewURL(handle, index, pchURL, cchURLSize) */
+            if (A(3) && AU(4) > 0) wr8(A(3), 0);
+            r = 0;
         } else if (k == 18) {
             /* ReleaseQueryUGCRequest */
             r = 1;
