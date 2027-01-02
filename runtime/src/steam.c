@@ -219,7 +219,7 @@ static int steam_fake(void)
 static void SteamAPI_RestartAppIfNecessary_(CPU *c) { RET(0); }
 static void SteamInternal_SteamAPI_Init_(CPU *c)
 {
-    w64_log("[steam] SteamInternal_SteamAPI_Init -> %s", steam_fake() ? "ok (fake)" : "no client");
+    w64_log_error("[steam] SteamInternal_SteamAPI_Init -> %s", steam_fake() ? "ok (fake)" : "no client");
     RET(steam_fake() ? 0 : 2);
 }
 static void SteamAPI_GetHSteamUser_(CPU *c) { RET(1); }
@@ -790,6 +790,7 @@ static void method(CPU *c)
         const char *mdir = getenv("W64_MODSDIR");
         int has_mods = (mdir && *mdir) ? 1 : 0;
         const uint64_t local_id = 9990001ULL;
+        if (!dup) w64_log_error("[steam] ISteamUGC015 slot #%d (mdir=%s)", k, mdir ? mdir : "<null>");
         if (k == 0 || k == 1 || k == 2 || k == 3) {
             /* CreateQueryUserUGCRequest / CreateQueryAllUGCRequest / CreateQueryUGCDetailsRequest */
             r = 1ULL;
@@ -831,7 +832,7 @@ static void method(CPU *c)
             /* GetItemInstallInfo(id, punSizeOnDisk, pchFolder, cchFolderSize, punTimeStamp) */
             if (has_mods && A(3) && AU(4) > 0) {
                 if (A(2)) wr64(A(2), 1024ULL);
-                snprintf((char *)AP(3), (size_t)AU(4), "C:\Game\TheKillingAntidote\Content\Paks\~mods");
+                snprintf((char *)AP(3), (size_t)AU(4), "C:\\Game\\TheKillingAntidote\\Content\\Paks\\~mods");
                 if (A(5)) wr32(A(5), (uint32_t)time(NULL));
                 r = 1;
                 w64_log_error("[steam] ISteamUGC015 GetItemInstallInfo(%llu) -> ~mods",
@@ -859,17 +860,17 @@ static void make_iface(CPU *c, const char *ver)
     f->self_vptr = (uint64_t)(uintptr_t)f->vtbl;
     if (g_nif < 64) g_if[g_nif++] = f;
     pthread_mutex_unlock(&g_mu);
-    w64_log("[steam] interface %s -> fake", ver);
+    w64_log_error("[steam] interface %s -> fake", ver);
     RET((uintptr_t)&f->self_vptr);
 }
 
-static void SteamAPI_InitSafe_(CPU *c) { w64_remote_storage_prewarm("steam-init"); w64_log("[steam] SteamAPI_InitSafe -> %d", steam_fake()); RET(steam_fake() ? 1 : 0); }
-static void SteamAPI_Init_(CPU *c) { w64_remote_storage_prewarm("steam-init"); w64_log("[steam] SteamAPI_Init -> %d", steam_fake()); RET(steam_fake() ? 1 : 0); }
+static void SteamAPI_InitSafe_(CPU *c) { w64_remote_storage_prewarm("steam-init"); w64_log_error("[steam] SteamAPI_InitSafe -> %d", steam_fake()); RET(steam_fake() ? 1 : 0); }
+static void SteamAPI_Init_(CPU *c) { w64_remote_storage_prewarm("steam-init"); w64_log_error("[steam] SteamAPI_Init -> %d", steam_fake()); RET(steam_fake() ? 1 : 0); }
 static void SteamAPI_InitFlat_(CPU *c)
 {
     /* SteamAPI_InitFlat(SteamErrMsg *pOutErrMsg) -> ESteamAPIInitResult (0 = OK, 2 = NoSteamClient) */
     if (A(0)) wr8(A(0), 0);
-    w64_log("[steam] SteamAPI_InitFlat -> %s", steam_fake() ? "ok (fake)" : "no client");
+    w64_log_error("[steam] SteamAPI_InitFlat -> %s", steam_fake() ? "ok (fake)" : "no client");
     RET(steam_fake() ? 0 : 2);
 }
 static void SteamAPI_IsSteamRunning_(CPU *c) { RET(steam_fake() ? 1 : 0); }

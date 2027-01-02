@@ -107,6 +107,7 @@ static uint64_t load_library(const char *name)
     /* API sets (api-ms-win-core-synch-l1-2-0, ...) are kernel32 for the functions we have */
     const char *bn = name; for (const char *p = name; *p; p++) if (*p == '\\' || *p == '/') bn = p + 1;
     if (i < 0 && (!strncasecmp(bn, "api-ms-win-", 11) || !strncasecmp(bn, "ext-ms-win-", 11))) i = mod_index("kernel32.dll");
+    if (strstr(bn, "steam_api") || strstr(bn, "Steam_api")) w64_log_error("[mod] LoadLibrary %s -> %s", name, i < 0 ? "not available" : "host");
     if (w64_trace || i < 0) w64_log("[mod] LoadLibrary %s -> %s", name, i < 0 ? "not available" : "host");
     if (i < 0) { w64_set_last_error(126 /* ERROR_MOD_NOT_FOUND */); return 0; }
     return MOD_BASE + MOD_STRIDE * (uint64_t)i;
