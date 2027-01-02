@@ -534,6 +534,7 @@ public class SottrActivity extends SDLActivity {
     static native void nativeTouchLog(String line);
     static native int nativeInputContext();
     static native void nativeMouseButton(int btn, boolean down);
+    static native void nativeMouseWheel(float x, float y, int delta);
     static native long[] nativeBootStats();
     static native long[] nativeHudStats();
     // nativeHudBadge: dead (zero callers), declaration removed

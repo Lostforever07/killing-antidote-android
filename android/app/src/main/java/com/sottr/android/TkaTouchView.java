@@ -131,6 +131,9 @@ final class TkaTouchView extends View implements TouchOverlay {
     private final Map<Integer, float[]> ptrTap = new HashMap<>();  // [startX, startY, movedFlag]
     private final Map<Integer, Long> ptrTapTime = new HashMap<>();
     private boolean hiddenForGamepad;
+    private boolean twoFingerScroll;
+    private float scrollLastY;
+    private float scrollAccum;
 
     // Editor state
     private boolean editMode;
@@ -715,6 +718,28 @@ final class TkaTouchView extends View implements TouchOverlay {
         switch (action) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN: {
+                if (action == MotionEvent.ACTION_POINTER_DOWN && ev.getPointerCount() == 2 && isMenuCursorActive()) {
+                    if (stickPtr >= 0) releaseStick();
+                    for (Integer vk : ptrEscKey.values()) sendKey(vk, false);
+                    ptrEscKey.clear();
+                    for (Integer vk : ptrCustomKey.values()) sendKey(vk, false);
+                    ptrCustomKey.clear();
+                    if (!ptrBtn.isEmpty()) { ptrBtn.clear(); publishPad(); }
+                    if (!ptrLook.isEmpty()) {
+                        ptrLook.clear();
+                        try { SottrActivity.nativeLook(0f, 0f); } catch (Throwable ignored) { }
+                    }
+                    ptrTap.clear();
+                    ptrTapTime.clear();
+        twoFingerScroll = false;
+        scrollAccum = 0f;
+                    twoFingerScroll = true;
+                    scrollLastY = (ev.getY(0) + ev.getY(1)) * 0.5f;
+                    scrollAccum = 0f;
+                    invalidate();
+                    return true;
+                }
+                if (twoFingerScroll) return true;
                 float x = ev.getX(idx), y = ev.getY(idx);
                 if (stickPtr < 0 && Math.hypot(x - stickCx, y - stickCy) <= stickR * 1.25f) {
                     stickPtr = pid;
@@ -750,6 +775,24 @@ final class TkaTouchView extends View implements TouchOverlay {
 
             case MotionEvent.ACTION_MOVE: {
                 int count = ev.getPointerCount();
+                if (twoFingerScroll) {
+                    if (count >= 2 && w > 0 && h > 0) {
+                        float mx = (ev.getX(0) + ev.getX(1)) * 0.5f;
+                        float my = (ev.getY(0) + ev.getY(1)) * 0.5f;
+                        float dy = my - scrollLastY;
+                        scrollLastY = my;
+                        scrollAccum += dy;
+                        float stepPx = Math.max(16f, h * 0.020f);
+                        float nx = Math.max(0f, Math.min(1f, mx / (float) w));
+                        float ny = Math.max(0f, Math.min(1f, my / (float) h));
+                        while (Math.abs(scrollAccum) >= stepPx) {
+                            int dir = scrollAccum > 0f ? 1 : -1;
+                            scrollAccum -= dir * stepPx;
+                            try { SottrActivity.nativeMouseWheel(nx, ny, dir * 120); } catch (Throwable ignored) { }
+                        }
+                    }
+                    return true;
+                }
                 boolean needDraw = false;
                 for (int i = 0; i < count; i++) {
                     int id = ev.getPointerId(i);
@@ -781,6 +824,17 @@ final class TkaTouchView extends View implements TouchOverlay {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP:
             case MotionEvent.ACTION_CANCEL: {
+                if (twoFingerScroll) {
+                    if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP || ev.getPointerCount() <= 2) {
+                        twoFingerScroll = false;
+                        scrollAccum = 0f;
+                        ptrTap.clear();
+                        ptrTapTime.clear();
+                        ptrLook.clear();
+                    }
+                    invalidate();
+                    return true;
+                }
                 if (action == MotionEvent.ACTION_CANCEL) {
                     clearInput("cancel");
                 } else {

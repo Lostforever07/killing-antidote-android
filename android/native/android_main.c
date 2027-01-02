@@ -787,6 +787,17 @@ JNIEXPORT void JNICALL Java_com_sottr_android_SottrActivity_nativeMouseButton(JN
     w64_user32_mouse_button((int)btn, down ? 1 : 0);
 }
 
+JNIEXPORT void JNICALL Java_com_sottr_android_SottrActivity_nativeMouseWheel(JNIEnv *env, jclass cls, jfloat x, jfloat y, jint delta)
+{
+    (void)env; (void)cls;
+    extern void w64_user32_mouse_move(int x, int y, int dx, int dy);
+    extern void w64_user32_mouse_wheel(int delta);
+    int px = (int)(x * (float)(g_sw > 0 ? g_sw : 1280));
+    int py = (int)(y * (float)(g_sh > 0 ? g_sh : 720));
+    w64_user32_mouse_move(px, py, 0, 0);
+    w64_user32_mouse_wheel((int)delta);
+}
+
 /* touch-gamepad-hide-v1: Java device classification into runtime.log. */
 JNIEXPORT void JNICALL Java_com_sottr_android_SottrActivity_nativeTouchLog(JNIEnv *env, jclass cls, jstring line)
 {
