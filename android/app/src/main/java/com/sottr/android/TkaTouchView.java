@@ -711,7 +711,10 @@ final class TkaTouchView extends View implements TouchOverlay {
 
     @Override public boolean onTouchEvent(MotionEvent ev) {
         if (editMode) return handleEditTouch(ev);
-        if (hiddenForGamepad) return false;
+        if (hiddenForGamepad && !isMenuCursorActive()) {
+            if (twoFingerScroll || oneFingerScrollPtr >= 0) clearInput("gameplay");
+            return false;
+        }
         int action = ev.getActionMasked();
         int idx = ev.getActionIndex();
         int pid = ev.getPointerId(idx);
@@ -746,6 +749,11 @@ final class TkaTouchView extends View implements TouchOverlay {
                 }
                 if (twoFingerScroll) return true;
                 float x = ev.getX(idx), y = ev.getY(idx);
+                if (hiddenForGamepad) {
+                    ptrTap.put(pid, new float[]{x, y, 0f});
+                    ptrTapTime.put(pid, now);
+                    return true;
+                }
                 if (stickPtr < 0 && Math.hypot(x - stickCx, y - stickCy) <= stickR * 1.25f) {
                     stickPtr = pid;
                     updateStick(x, y);
@@ -931,8 +939,9 @@ final class TkaTouchView extends View implements TouchOverlay {
     @Override public void setHiddenForGamepad(boolean hidden, String why) {
         if (editMode) return;
         hiddenForGamepad = hidden;
-        setVisibility(hidden ? GONE : VISIBLE);
+        setVisibility(VISIBLE);
         if (hidden) clearInput(why);
+        else invalidate();
     }
 
     @Override public void clearInput(String why) {

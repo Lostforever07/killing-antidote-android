@@ -674,6 +674,13 @@ public class SottrActivity extends SDLActivity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        try {
+            File tkaRoot = new File(android.os.Environment.getExternalStorageDirectory(), "TheKillingAntidote");
+            if (tkaRoot.isDirectory() || tkaRoot.mkdirs()) {
+                File nomedia = new File(tkaRoot, ".nomedia");
+                if (!nomedia.exists()) nomedia.createNewFile();
+            }
+        } catch (Throwable ignored) { }
         // v1.0.2: Override SDLActivity.onCreate() setWindowStyle(false) so AOSP / Retroid / Odin
         // devices hide both status bar and navigation bar in sticky immersive fullscreen.
         SDLActivity.setWindowStyle(true);

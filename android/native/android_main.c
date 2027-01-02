@@ -46,6 +46,7 @@ void w64_user32_raw_mouse(int dx, int dy, uint16_t buttons, int16_t wheel);
 void w64_user32_mouse_button(int btn, int down);
 void w64_user32_mouse_move(int x, int y, int dx, int dy);
 void w64_user32_mouse_wheel(int delta);
+int w64_user32_cursor_shown(void);
 void w64_user32_clear_input(void);
 void w64_user32_key(int vk, int down);
 void w64_user32_click(int x, int y);
@@ -1338,9 +1339,39 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     pthread_t th;
     if (pthread_create(&th, &at, game_thread, NULL)) { w64_log("[android] pthread_create failed"); return 1; }
 
+    uint64_t rstick_last_ms = 0;
+    float rstick_accum = 0.0f;
     for (;;) {
+        int16_t hw_ry = 0;
+        if (w64_user32_cursor_shown()) {
+            pthread_mutex_lock(&g_pad_mu);
+            for (int i = 0; i < MAX_HW_PADS; i++) {
+                if (g_pads[i]) hw_ry = pick_axis(hw_ry, g_hw_pads[i].ry);
+            }
+            pthread_mutex_unlock(&g_pad_mu);
+        }
+        int rstick_active = (hw_ry > 9000 || hw_ry < -9000);
+        if (rstick_active) {
+            uint64_t now_ms = SDL_GetTicks();
+            uint64_t dt = rstick_last_ms ? (now_ms - rstick_last_ms) : 33;
+            if (dt > 100) dt = 100;
+            rstick_last_ms = now_ms;
+            float mag = ((float)(hw_ry > 0 ? hw_ry : -hw_ry) - 9000.0f) / 23767.0f;
+            /* 3 to 14 notches/sec proportional to Right Stick tilt */
+            float rate = 3.0f + mag * 11.0f;
+            rstick_accum += (hw_ry > 0 ? 1.0f : -1.0f) * rate * ((float)dt / 1000.0f);
+            while (rstick_accum >= 1.0f) { rstick_accum -= 1.0f; w64_user32_mouse_wheel(120); }
+            while (rstick_accum <= -1.0f) { rstick_accum += 1.0f; w64_user32_mouse_wheel(-120); }
+        } else {
+            rstick_last_ms = 0;
+            rstick_accum = 0.0f;
+        }
         SDL_Event e;
-        if (!SDL_WaitEvent(&e)) break;
+        if (rstick_active) {
+            if (!SDL_WaitEventTimeout(&e, 25)) continue;
+        } else {
+            if (!SDL_WaitEvent(&e)) break;
+        }
         switch (e.type) {
         case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP:
             key(&e.key);
