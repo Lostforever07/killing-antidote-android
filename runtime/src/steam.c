@@ -389,6 +389,17 @@ static int apicall_fill_result(uint64_t id, void *out, uint32_t cap)
                 };
                 memcpy(out, &r, sizeof r);
                 found = 2;
+            } else if (g_apicalls[i].kind == 3 && cap >= 280) {
+                /* SteamUGCQueryCompleted_t (k_iCallback = 3401, Win64 pack 8) */
+                uint8_t *dst = (uint8_t *)out;
+                uint64_t qh = (uint64_t)g_apicalls[i].offset;
+                memset(dst, 0, 280);
+                memcpy(dst + 0, &qh, 8);                       /* m_handle */
+                memcpy(dst + 8, &g_apicalls[i].eresult, 4);    /* m_eResult */
+                memcpy(dst + 12, &g_apicalls[i].cub_read, 4);  /* m_unNumResultsReturned */
+                memcpy(dst + 16, &g_apicalls[i].cub_read, 4);  /* m_unTotalMatchingResults */
+                dst[20] = 0;                                   /* m_bCachedData */
+                found = 3;
             }
             break;
         }
@@ -429,7 +440,7 @@ static void SteamAPI_RunCallbacks_(CPU *c)
 {
     for (;;) {
         uint64_t cb = 0, id = 0;
-        uint8_t payload[32] = {0};
+        uint8_t payload[320] = {0};
         int found = 0;
         pthread_mutex_lock(&g_call_mu);
         for (int i = 0; i < MAX_STEAM_CALLS; i++) {
@@ -771,6 +782,61 @@ static void method(CPU *c)
             r = 1;
         } else if (k == 21 || k == 22) { /* IsCloudEnabledForAccount / IsCloudEnabledForApp */
             r = 1;
+        }
+    } else if (!strncmp(ifn, "STEAMUGC_INTERFACE_VERSION", 26) || !strncmp(ifn, "SteamUGC", 8)) {
+        /* ISteamUGC015 (Steamworks SDK 1.51 / UE 4.27): expose W64_MODSDIR (~mods) as a
+         * subscribed installed Workshop item so TKA LoadWorkshopItems -> MountPaksFromPaths
+         * -> MergeTableFromPaks discovers /Game/Mod/ pose, outfit, and weapon packs. */
+        const char *mdir = getenv("W64_MODSDIR");
+        int has_mods = (mdir && *mdir) ? 1 : 0;
+        const uint64_t local_id = 9990001ULL;
+        if (k == 0 || k == 1 || k == 2 || k == 3) {
+            /* CreateQueryUserUGCRequest / CreateQueryAllUGCRequest / CreateQueryUGCDetailsRequest */
+            r = 1ULL;
+        } else if (k == 4) {
+            /* SendQueryUGCRequest(UGCQueryHandle_t handle) -> SteamAPICall_t */
+            uint32_t qh = (uint32_t)(A(1) ? A(1) : 1ULL);
+            r = apicall_add(3, 1 /* k_EResultOK */, qh, (uint32_t)has_mods, NULL);
+            w64_log_error("[steam] ISteamUGC015 SendQueryUGCRequest(%u) -> call=%llu nres=%d",
+                          qh, (unsigned long long)r, has_mods);
+        } else if (k == 5) {
+            /* GetQueryUGCResult(handle, index, SteamUGCDetails_t *pDetails) */
+            if (has_mods && AU(2) == 0 && A(3)) {
+                wr64(A(3) + 0, local_id);  /* m_nPublishedFileId */
+                wr32(A(3) + 8, 1);         /* m_eResult = k_EResultOK */
+                wr32(A(3) + 12, 0);        /* m_eFileType = k_EWorkshopFileTypeCommunity */
+                wr32(A(3) + 16, 2254890u); /* m_nCreatorAppID */
+                wr32(A(3) + 20, 2254890u); /* m_nConsumerAppID */
+                snprintf((char *)AP(3) + 24, 129, "LocalMods");
+                wr8(A(3) + 153, 0);        /* m_rgchDescription[0] */
+                r = 1;
+            }
+        } else if (k == 18) {
+            /* ReleaseQueryUGCRequest */
+            r = 1;
+        } else if (k == 65) {
+            /* GetNumSubscribedItems */
+            r = (uint64_t)has_mods;
+            w64_log_error("[steam] ISteamUGC015 GetNumSubscribedItems -> %d", has_mods);
+        } else if (k == 66) {
+            /* GetSubscribedItems(PublishedFileId_t *pvec, uint32 cMaxEntries) */
+            if (has_mods && A(1) && AU(2) >= 1) {
+                wr64(A(1), local_id);
+                r = 1;
+            }
+        } else if (k == 67) {
+            /* GetItemState -> k_EItemStateSubscribed (1) | k_EItemStateInstalled (4) */
+            r = has_mods ? 5ULL : 0ULL;
+        } else if (k == 68) {
+            /* GetItemInstallInfo(id, punSizeOnDisk, pchFolder, cchFolderSize, punTimeStamp) */
+            if (has_mods && A(3) && AU(4) > 0) {
+                if (A(2)) wr64(A(2), 1024ULL);
+                snprintf((char *)AP(3), (size_t)AU(4), "C:\Game\TheKillingAntidote\Content\Paks\~mods");
+                if (A(5)) wr32(A(5), (uint32_t)time(NULL));
+                r = 1;
+                w64_log_error("[steam] ISteamUGC015 GetItemInstallInfo(%llu) -> ~mods",
+                              (unsigned long long)A(1));
+            }
         }
     }
     if (sret) { wr64(c->rdx, steamid); r = c->rdx; }
